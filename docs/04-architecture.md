@@ -2,10 +2,10 @@
 
 ## The pieces
 
-```
-window ── HWND (no redirection bitmap) ── DirectComposition target ── visual ── surface (flip swap chain)
-                                                                                   ▲
-device ── ID3D11Device + immediate context + IDXGIFactory2 + IDCompositionDevice ──┘
+```mermaid
+flowchart LR
+    W["window"] --> H["HWND (no redirection bitmap)"] --> T["DirectComposition target"] --> V["visual"] --> S["surface (flip swap chain)"]
+    D["device<br/>ID3D11Device + immediate context<br/>+ IDXGIFactory2 + IDCompositionDevice"] --> S
 ```
 
 A program with several windows makes one device and one surface per window.
