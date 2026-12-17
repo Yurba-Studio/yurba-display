@@ -1,0 +1,101 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 28,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreadedDLL",
+        "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "Embedded"
+      }
+    },
+    {
+      "name": "x64-release",
+      "inherits": "base",
+      "displayName": "x64 Release"
+    },
+    {
+      "name": "x64-lite",
+      "inherits": "base",
+      "displayName": "x64 Release (as x64-release)"
+    },
+    {
+      "name": "x86-lite",
+      "inherits": "base",
+      "displayName": "x86 Release (from an x86 developer prompt)"
+    },
+    {
+      "name": "x64-debug",
+      "inherits": "base",
+      "displayName": "x64 Debug, release CRT",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "x64-memcheck",
+      "inherits": "base",
+      "displayName": "x64 AddressSanitizer",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "/DWIN32 /D_WINDOWS /EHsc /fsanitize=address /D_DISABLE_STL_ANNOTATION"
+      }
+    },
+    {
+      "name": "x64-fuzzer",
+      "inherits": "base",
+      "displayName": "x64 AddressSanitizer + libFuzzer coverage",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "/DWIN32 /D_WINDOWS /EHsc /fsanitize=address /fsanitize=fuzzer"
+      }
+    },
+    {
+      "name": "x64-ltcg",
+      "inherits": "base",
+      "displayName": "x64 Release with link-time code generation",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS_RELEASE": "/O2 /Ob2 /DNDEBUG /GL",
+        "CMAKE_STATIC_LINKER_FLAGS_RELEASE": "/LTCG",
+        "CMAKE_EXE_LINKER_FLAGS_RELEASE": "/LTCG"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "x64-release",
+      "configurePreset": "x64-release"
+    },
+    {
+      "name": "x64-lite",
+      "configurePreset": "x64-lite"
+    },
+    {
+      "name": "x86-lite",
+      "configurePreset": "x86-lite"
+    },
+    {
+      "name": "x64-debug",
+      "configurePreset": "x64-debug"
+    },
+    {
+      "name": "x64-memcheck",
+      "configurePreset": "x64-memcheck"
+    },
+    {
+      "name": "x64-fuzzer",
+      "configurePreset": "x64-fuzzer"
+    },
+    {
+      "name": "x64-ltcg",
+      "configurePreset": "x64-ltcg"
+    }
+  ]
+}
