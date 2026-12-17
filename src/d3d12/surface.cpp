@@ -32,7 +32,6 @@ namespace d3d12
 			if(wait) CloseHandle(wait);
 		}
 
-		// Gets the buffers and a render target view for each.
 		bool take_buffers()
 		{
 			buffers.assign(count, nullptr);

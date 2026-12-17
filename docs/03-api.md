@@ -1,7 +1,7 @@
 # API
 
 Namespace `yurba::display`. Windows and the helpers are in `yurba/display/window.h` and `yurba/display/gpu.h`; each
-graphics API has its own header and namespace: `d3d11`, `d3d12`, `vulkan`. All calls are made on the thread that
+graphics API has its own header and namespace: `d3d11`, `d2d`, `d3d12`, `vulkan`. All calls are made on the thread that
 created the window, except where a section says otherwise.
 
 ## `d3d11::device`
@@ -259,6 +259,53 @@ get `DefWindowProc`.
 | `display_adapter_luid(monitor = nullptr)` | The GPU that scans out a monitor (the primary one by default), as the display driver knows it ([`D3DKMTOpenAdapterFromGdiDisplayName`](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/nf-d3dkmthk-d3dkmtopenadapterfromgdidisplayname)); else the adapter whose DXGI output shows it; else the first with an output; 0 if none. |
 | `system_dark()` | Windows uses the dark theme for apps. |
 | `app_icon(size)` | The exe's first icon at that size, or the default application icon. |
+
+## Direct2D
+
+`yurba/display/d2d.h`, namespace `yurba::display::d2d`. Calls may come from any thread.
+
+`shared::get()` is the process's device: one Direct3D 11 device with video support and multithread protection, a
+multithreaded [Direct2D](https://learn.microsoft.com/en-us/windows/win32/direct2d/direct2d-portal) factory and device,
+the shared [DirectWrite](https://learn.microsoft.com/en-us/windows/win32/directwrite/direct-write-portal) factory and a
+[WIC](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-lh) factory.
+
+| Member | What it does |
+| --- | --- |
+| `prefer_adapter(luid)` | Before the device is made: a given GPU (a game's, so shared textures stay on one GPU) instead of the one that drives the primary monitor. |
+| `adapter_luid()`, `is_warp()` | The GPU in use, `(HighPart << 32) \| LowPart`; [WARP](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp) because there is no GPU or `YURBA_DISPLAY_D2D=warp`. |
+| `factory()`, `dwrite()`, `wic()` | The factories. |
+| `device()`, `d3d_device()`, `d3d_device(&generation)` | References that keep a device alive if it is lost meanwhile; the last also gives its generation. |
+| `generation()`, `generation_of(dc)`, `device_lost(generation)` | Changes when a lost device is made again; the generation a device context belongs to (0 if lost), the one to tag its resources with; called on `D2DERR_RECREATE_TARGET` or a lost swap chain. |
+| `thread_context()`, `new_context(&generation)` | The calling thread's device context; a new one. Both draw in device pixels at 96 DPI with grayscale text. |
+| `context_lock` | Holds the device's immediate context, which Direct2D uses on other threads ([`ID2D1Multithread`](https://learn.microsoft.com/en-us/windows/win32/api/d2d1_1/nn-d2d1_1-id2d1multithread)). |
+| `max_bitmap_size()` | The largest bitmap side. |
+| `trim(unused_ms)` | Direct2D drops cached textures unused that long, and the driver its temporary allocations. |
+| `gpu_memory(local, non_local)` | The process's GPU memory; on an integrated GPU the local part is system memory. |
+| `paint_pixels(pixels, w, h, draw)` | Draws over premultiplied BGRA pixels without a device, for a process that has none. |
+
+A `video_source` shows video: `take_frame()` moves the newest frame into its texture, `current_frame()` returns it as
+a `video_frame` (a BGRA texture on the shared device, its generation, and `view`), `drawn_at(w, h)` tells it the device
+pixels it is drawn at and `canvas_reads()` that a canvas reads it. `frame_slot` keeps a source's frame: `set`,
+`reset`, `upload(width, height, bgra, pitch)` for frames that come as pixels, `keep_view`. `frame_bitmap(dc,
+generation, source)` gives the frame as a bitmap of `dc` and keeps it as the source's `view` until the texture
+changes; `draw_frame(dc, generation, source, dst)` draws it into `dst` and reports the size.
+
+`window_surface(hwnd)` keeps a window's picture in a frame bitmap and shows it through a flip-discard swap chain of the
+window; `WM_PAINT` draws nothing.
+
+| Member | What it does |
+| --- | --- |
+| `prepare(width, height)`, `complete()`, `set_complete()` | Device pixels; `complete()` is false after the frame was made again, so everything must be drawn. |
+| `begin_draw()`, `end_draw()` | The thread's device context with the frame as its target; `end_draw()` is false if the device was lost, and the next `prepare()` makes everything again. |
+| `frame()`, `width()`, `height()` | The frame bitmap and its size. |
+| `scroll(dx, dy)` | Moves the frame's picture, device pixels; false means everything must be drawn. |
+| `present()` | Copies the frame into the swap chain and shows it. |
+| `set_margin(px)`, `set_margin_color(color)` | Extra buffer pixels for a growing window (160 by default, `YURBA_DISPLAY_SWAP_MARGIN`; before the first `present()`) and the colour shown there briefly. |
+| `set_overlay(fn)` | Drawn over the frame on every `present()`; the frame is what backdrop filters read. |
+| `release()` | Drops the swap chain and its buffers. |
+
+`fit_swap_size(hwnd, need_w, need_h, w, h)` limits a swap chain's size with a margin to the window's monitor, but
+never below what is needed now.
 
 ## Direct3D 12
 

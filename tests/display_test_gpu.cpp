@@ -18,8 +18,6 @@ void gpu_pump();
 
 namespace
 {
-	// --- Direct3D 12 ---
-
 	// one command list on the device's queue: record, run, wait
 	struct d3d12_commands
 	{
@@ -159,8 +157,6 @@ namespace
 		check(d3d12::surface::create(dev, nullptr, 10, 10) == nullptr, "d3d12: no window, no handle");
 		pump_messages();
 	}
-
-	// --- Vulkan ---
 
 	struct vk_fns
 	{

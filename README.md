@@ -46,12 +46,16 @@ ev.surface = surface.get();
   itself, or in a composition surface handle from another process; buffers larger than the window without
   stretching; a frame latency waitable object; SDR, 10-bit, HDR10 and scRGB colour modes with HDR metadata; resized
   in place, presented as is or from a copy of a texture, with device loss told apart from other failures.
+- **Direct2D** (`yurba/display/d2d.h`): one shared Direct3D 11 device per process with the Direct2D, DirectWrite and
+  WIC factories, device contexts per thread, a lost device made again under a new generation; video frames as textures
+  a renderer draws as bitmaps; a window's frame bitmap presented through a swap chain, scrolled in place, with a margin
+  for a growing window.
 - **Direct3D 12 and Vulkan** (`yurba/display/d3d12.h`, `yurba/display/vulkan.h`): a device on the same GPU the
   Direct3D 11 one picks, with its queue (and, for Direct3D 12, a fence); swap chains in a window, resized and presented,
   with device loss reported. Vulkan is loaded at run time, so a computer without a Vulkan driver only gets no device.
 
 Each part is a header and a CMake target of its own: `yurba-display` (windows, monitors, GPU choice), `yurba-display-d3d11`,
-`yurba-display-d3d12` and `yurba-display-vulkan`. A program links only the APIs it draws with.
+`yurba-display-d2d`, `yurba-display-d3d12` and `yurba-display-vulkan`. A program links only the APIs it draws with.
 
 ## Build and test
 

@@ -17,6 +17,7 @@ include/yurba/display/   gpu.h, window.h, monitor.h, d3d11.h, d3d12.h, vulkan.h
 src/common/              adapter: picking the GPU; swap_chain: the DXGI swap chain both Direct3D surfaces make
 src/window/              window, message_window, monitor
 src/d3d11/               device, surface
+src/d2d/                 shared: the process's device and factories; video: frames as textures; window_surface
 src/d3d12/               device, surface
 src/vulkan/              loader (vulkan-1.dll and the function table), device, surface; internal.h is what they share
 ```
@@ -105,6 +106,36 @@ again.
 Full screen is a borderless window over the monitor ([`WS_POPUP`](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-styles), the monitor's rectangle), not DXGI's exclusive mode:
 Alt+Tab, overlays and other monitors keep working, and with a flip swap chain covering the monitor DWM can hand it to
 the display directly. The window's style and placement are saved and restored.
+
+## Direct2D
+
+`d2d::shared` makes its device on first use, on the adapter that drives the primary monitor: on a laptop's own screen
+that is the integrated GPU, and the discrete one's driver stays out of the process. `prefer_adapter(luid)` or
+`YURBA_DISPLAY_GPU` picks another. Without a usable GPU, or with `YURBA_DISPLAY_D2D=warp`, drawing uses WARP. The
+device has video support, so Media Foundation's decoders can use it, and is protected for use from several threads.
+Its frame latency is left as DXGI sets it; each swap chain sets its own.
+
+A lost device (`D2DERR_RECREATE_TARGET`, a driver reset) is made again and `generation()` changes. Every GPU resource
+is tagged with the generation it was made in, and resources of an older one are never used.
+
+A video frame is a texture of its source; whoever draws it makes a Direct2D bitmap from it once and hands it back
+(`keep_view`), so a frame costs no new bitmap while the texture stays the same.
+
+`window_surface` keeps the picture in a frame bitmap of its own, so the program redraws only what changed in it;
+`present()` copies the whole frame into the swap chain's buffer, since flip-model buffers keep nothing. The swap chain
+is larger than the window by a margin and not stretched, so it is resized only when the window outgrows the margin and
+growing shows the margin colour instead of black; where the driver can't do that the buffers are stretched and sized to
+the window. The buffers stop at the size of the window's monitor (`fit_swap_size`).
+
+| Variable | Effect |
+| --- | --- |
+| `YURBA_DISPLAY_GPU=display` | The adapter that drives the primary monitor (the default) |
+| `YURBA_DISPLAY_GPU=low` | The power-saving adapter (with the monitor on another GPU both drivers load and every frame is copied across) |
+| `YURBA_DISPLAY_GPU=high` | The system's default adapter |
+| `YURBA_DISPLAY_D2D=warp` | Software rendering through WARP |
+| `YURBA_DISPLAY_D2D_DEBUG` | Direct2D debug layer messages (debug builds) |
+| `YURBA_DISPLAY_D2D_LOG=<file>` | Swap-chain failures |
+| `YURBA_DISPLAY_SWAP_MARGIN=<px>` | Extra swap-chain size while a window grows (default 160, at most 1000) |
 
 ## Direct3D 12 and Vulkan
 

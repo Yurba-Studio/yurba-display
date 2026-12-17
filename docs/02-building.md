@@ -1,11 +1,12 @@
 # Building
 
-YurbaDisplay is four static libraries and a test (`display_test`), built with CMake and Ninja:
+YurbaDisplay is five static libraries and a test (`display_test`), built with CMake and Ninja:
 
 | Target | Header | What it has |
 | --- | --- | --- |
 | `yurba-display` | `yurba/display/window.h`, `yurba/display/gpu.h` | Windows, message windows, GPU choice |
 | `yurba-display-d3d11` | `yurba/display/d3d11.h` | The Direct3D 11 device and surface |
+| `yurba-display-d2d` | `yurba/display/d2d.h` | Direct2D on the process's shared device, video frames, window frames (brings `yurba-display-d3d11`) |
 | `yurba-display-d3d12` | `yurba/display/d3d12.h` | The Direct3D 12 device and surface |
 | `yurba-display-vulkan` | `yurba/display/vulkan.h` | The Vulkan device and surface |
 

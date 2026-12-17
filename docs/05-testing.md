@@ -42,6 +42,11 @@ It checks:
   in `hidden` and `locked`;
 - colour modes of both kinds of Direct3D 11 swap chain: scRGB, 10-bit SDR and HDR10 buffers and presents, HDR
   metadata, back to SDR and drawing;
+- Direct2D: the factories and the shared device, a context per thread and their generations, a lost device bumping
+  the generation once and making a new device, GPU memory, `paint_pixels`; a `frame_slot` uploading pixels into one
+  texture until the size changes, `frame_bitmap` keeping its view, none for another generation, `draw_frame`
+  reporting the device pixels drawn; a `window_surface`: drawing, reading the frame back, an overlay on `present`,
+  scrolling, growing with the old picture kept, presenting after a lost device; `fit_swap_size`;
 - Direct3D 12: the device on the display's GPU, by LUID and on WARP, the fence's `signal` and `wait`, the composition
   device; a window swap chain: its size and buffers, clearing a buffer and reading it back, `present` moving to the
   next buffer, resizing, presenting without vsync, scRGB, 10-bit SDR, HDR metadata and back to SDR; no window and no

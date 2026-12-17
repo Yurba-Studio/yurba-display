@@ -208,12 +208,10 @@ namespace
 		check(clear_and_read(*s, green) == 0xFF00FF00u, "back buffer after resize");
 		check(s->present(0) == present_result::ok, "present after resize");
 
-		// the minimum size holds
 		w->set_size(10, 10);
 		pump();
 		check(w->width() >= int(100 * w->scale()) - 1, "min width");
 
-		// full screen and back
 		w->set_fullscreen(true);
 		pump();
 		check(w->fullscreen() && w->state() == "fullscreen", "fullscreen");
@@ -238,7 +236,6 @@ namespace
 		// other messages reach on_message
 		check(SendMessageW(w->hwnd(), WM_APP + 7, 0, 0) == 42, "on_message handled");
 
-		// minimize without activation
 		ShowWindow(w->hwnd(), SW_SHOWMINNOACTIVE);
 		pump();
 		check(rec.minimizes >= 1 && w->state() == "minimized", std::string(kind).append(": minimize").c_str());
@@ -410,7 +407,6 @@ namespace
 			check(r.bottom - fy == 200, "aspect: of the client area of a framed window");
 		}
 
-		// a message-only window
 		int	 got = 0;
 		auto mw	 = message_window::create(
 			 [&](UINT msg, WPARAM wp, LPARAM, bool& handled) -> LRESULT {
@@ -745,6 +741,7 @@ namespace
 void gpu_check(bool ok, const char* what) { check(ok, what); }
 void gpu_pump() { pump(); }
 void test_gpu_backends();
+void test_d2d();
 
 int main()
 {
@@ -763,6 +760,7 @@ int main()
 	test_color_modes(true);
 	test_color_modes(false);
 	test_gpu_backends();
+	test_d2d();
 	std::printf("%d passed, %d failed\n", passes, failures);
 	return failures ? 1 : 0;
 }
