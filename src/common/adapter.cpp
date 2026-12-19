@@ -99,21 +99,21 @@ namespace yurba
 				return a;
 			}
 
-			adapter_choice pick_adapters(uint64_t luid, gpu choice)
+			adapter_choice pick_adapters(uint64_t luid, gpu_preference choice)
 			{
 				adapter_choice c;
 				c.named = adapter_of(luid);
 
-				if(choice == gpu::system_default) return c;
+				if(choice == gpu_preference::system_default) return c;
 
 				// On a laptop's own screen the display GPU is the integrated one: the discrete GPU can stay asleep.
-				if(choice == gpu::display) c.chosen = adapter_of(display_adapter_luid());
+				if(choice == gpu_preference::display) c.chosen = adapter_of(display_adapter_luid());
 
 				ComPtr<IDXGIFactory6> f6;
 				if(!c.chosen && SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&f6))))
 				{
-					const auto pref =
-						choice == gpu::high_performance ? DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE : DXGI_GPU_PREFERENCE_MINIMUM_POWER;
+					const auto pref = choice == gpu_preference::high_performance ? DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE
+					                                                             : DXGI_GPU_PREFERENCE_MINIMUM_POWER;
 
 					f6->EnumAdapterByGpuPreference(0, pref, IID_PPV_ARGS(&c.chosen));
 				}

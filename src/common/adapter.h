@@ -27,7 +27,7 @@ namespace yurba
 					ComPtr<IDXGIAdapter1> chosen; // what the gpu choice points to
 			};
 
-			adapter_choice pick_adapters(uint64_t luid, gpu choice);
+			adapter_choice pick_adapters(uint64_t luid, gpu_preference choice);
 
 			// YURBA_D3D_DEBUG=1
 			bool debug_layer_wanted();

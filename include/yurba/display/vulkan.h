@@ -9,6 +9,7 @@
 #endif
 #include <vulkan/vulkan.h>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace yurba
@@ -27,7 +28,7 @@ namespace yurba
 					{
 							// Tried first: the GPU's LUID, or 0.
 							uint64_t adapter_luid = 0;
-							display::gpu choice = display::gpu::display;
+							display::gpu_preference choice = display::gpu_preference::display;
 							// The lowest Vulkan version the GPU must support.
 							uint32_t api_version = VK_API_VERSION_1_3;
 							// A GPU missing one of these is skipped. VK_KHR_swapchain is always added.
@@ -55,6 +56,8 @@ namespace yurba
 					VkPhysicalDevice physical() const;
 					VkDevice handle() const;
 					VkQueue queue() const;
+					// held around every use of the queue when several threads submit
+					std::mutex& queue_lock() const;
 					uint32_t queue_family() const;
 					// For loading the functions the program calls.
 					PFN_vkGetInstanceProcAddr instance_proc() const;

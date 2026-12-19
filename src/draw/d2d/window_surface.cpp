@@ -1,4 +1,4 @@
-#include <yurba/display/d2d.h>
+#include "shared.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -190,7 +190,7 @@ namespace yurba
 				UINT width = m_width + m_margin;
 				UINT height = m_height + m_margin;
 
-				fit_swap_size(m_hwnd, m_width, m_height, width, height);
+				d3d11::fit_swap_size(m_hwnd, m_width, m_height, width, height);
 
 				// drawn whole every frame; buffers larger than the window are not stretched, so they are resized less often
 				d3d11::surface_options o;
@@ -233,7 +233,7 @@ namespace yurba
 					UINT new_width = m_width + margin;
 					UINT new_height = m_height + margin;
 
-					if(!m_stretch) fit_swap_size(m_hwnd, m_width, m_height, new_width, new_height);
+					if(!m_stretch) d3d11::fit_swap_size(m_hwnd, m_width, m_height, new_width, new_height);
 					if(!m_swap->resize((int) new_width, (int) new_height))
 					{
 						m_swap.reset();

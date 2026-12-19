@@ -58,6 +58,7 @@ namespace yurba
 					bool validation = false;
 					std::atomic<uint32_t> errors{0};
 					std::atomic<bool> lost{false};
+					std::mutex queue_lock;
 
 					~impl();
 					bool make_instance(const options& o);

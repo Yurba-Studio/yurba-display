@@ -25,7 +25,7 @@ keeps its device alive.
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `adapter_luid` | 0 | Tried first; 0 or an adapter that isn't there (or is a software one): `choice` decides. |
-| `choice` | `gpu::display` | `display::gpu`, shared by all three APIs. `display`: the GPU that drives the primary monitor (`display_adapter_luid()`), else the minimum-power one. `low_power`: DXGI's minimum-power GPU. `high_performance`: DXGI's high-performance GPU (the discrete one of a hybrid laptop), for games. `system_default`: DXGI's default adapter. |
+| `choice` | `gpu_preference::display` | `display::gpu_preference`, shared by all three APIs. `display`: the GPU that drives the primary monitor (`display_adapter_luid()`), else the minimum-power one. `low_power`: DXGI's minimum-power GPU. `high_performance`: DXGI's high-performance GPU (the discrete one of a hybrid laptop), for games. `system_default`: DXGI's default adapter. |
 | `allow_warp` | `true` | WARP (the CPU rasterizer) when no hardware device can be made. |
 | `force_warp` | `false` | WARP only: tests, or a driver that draws wrongly. |
 | `video` | `false` | [`D3D11_CREATE_DEVICE_VIDEO_SUPPORT`](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ne-d3d11-d3d11_create_device_flag), for Media Foundation's decoders; made without it where the driver refuses. |
@@ -92,6 +92,9 @@ surface) or `failed`.
 A composition surface has no alpha restriction and no redirection bitmap, so DWM can show Mica, acrylic or the desktop
 behind it. A window surface can't be transparent; it is what a window with a GDI child or a capture tool that reads
 the redirection bitmap needs. Alt+Enter does nothing to either: full screen is `window::set_fullscreen`.
+
+`fit_swap_size(hwnd, need_w, need_h, w, h)` limits the size of swap chain buffers that carry a margin for a growing
+window to the window's monitor, but never below what is needed now.
 
 ## Colour modes
 
@@ -260,52 +263,27 @@ get `DefWindowProc`.
 | `system_dark()` | Windows uses the dark theme for apps. |
 | `app_icon(size)` | The exe's first icon at that size, or the default application icon. |
 
-## Direct2D
+## Pictures
 
-`yurba/display/d2d.h`, namespace `yurba::display::d2d`. Calls may come from any thread.
+`yurba/display/image.h` reads pictures with [Windows Imaging Component](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-about-windows-imaging-codec):
+PNG, JPEG, GIF, BMP, ICO, TIFF, WebP, and HEIF or AVIF where their codecs are installed. Only the first frame is read.
+Any thread may call it; each thread keeps its own factory.
 
-`shared::get()` is the process's device: one Direct3D 11 device with video support and multithread protection, a
-multithreaded [Direct2D](https://learn.microsoft.com/en-us/windows/win32/direct2d/direct2d-portal) factory and device,
-the shared [DirectWrite](https://learn.microsoft.com/en-us/windows/win32/directwrite/direct-write-portal) factory and a
-[WIC](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-lh) factory.
-
-| Member | What it does |
+| Function | What it does |
 | --- | --- |
-| `prefer_adapter(luid)` | Before the device is made: a given GPU (a game's, so shared textures stay on one GPU) instead of the one that drives the primary monitor. |
-| `adapter_luid()`, `is_warp()` | The GPU in use, `(HighPart << 32) \| LowPart`; [WARP](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp) because there is no GPU or `YURBA_DISPLAY_D2D=warp`. |
-| `factory()`, `dwrite()`, `wic()` | The factories. |
-| `device()`, `d3d_device()`, `d3d_device(&generation)` | References that keep a device alive if it is lost meanwhile; the last also gives its generation. |
-| `generation()`, `generation_of(dc)`, `device_lost(generation)` | Changes when a lost device is made again; the generation a device context belongs to (0 if lost), the one to tag its resources with; called on `D2DERR_RECREATE_TARGET` or a lost swap chain. |
-| `thread_context()`, `new_context(&generation)` | The calling thread's device context; a new one. Both draw in device pixels at 96 DPI with grayscale text. |
-| `context_lock` | Holds the device's immediate context, which Direct2D uses on other threads ([`ID2D1Multithread`](https://learn.microsoft.com/en-us/windows/win32/api/d2d1_1/nn-d2d1_1-id2d1multithread)). |
-| `max_bitmap_size()` | The largest bitmap side. |
-| `trim(unused_ms)` | Direct2D drops cached textures unused that long, and the driver its temporary allocations. |
-| `gpu_memory(local, non_local)` | The process's GPU memory; on an integrated GPU the local part is system memory. |
-| `paint_pixels(pixels, w, h, draw)` | Draws over premultiplied BGRA pixels without a device, for a process that has none. |
+| `decode_image(data, size, format, options)` | An `image` in `format`; empty if unreadable or larger than `options` allow. |
+| `load_image(path, format, options)` | The same from a file; the path is UTF-16 or UTF-8. |
+| `decode_image_to(data, size, format, target, options)` | Asks `target(width, height)` for the memory, then decodes into it, tightly packed; `target` returns null to stop. |
+| `image_size(data, size, width, height)` | The size without decoding the pixels. |
+| `encode_image(pixels, width, height, stride, format, container, out, quality)` | PNG or JPEG bytes. |
+| `save_image(path, ...)` | The same into a file. |
+| `scale_image(pixels, width, height, stride, format, new_width, new_height, out)` | Four-byte pixels scaled with the [Fant](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/ne-wincodec-wicbitmapinterpolationmode) filter, made for shrinking, into `out` tightly packed. |
 
-A `video_source` shows video: `take_frame()` moves the newest frame into its texture, `current_frame()` returns it as
-a `video_frame` (a BGRA texture on the shared device, its generation, and `view`), `drawn_at(w, h)` tells it the device
-pixels it is drawn at and `canvas_reads()` that a canvas reads it. `frame_slot` keeps a source's frame: `set`,
-`reset`, `upload(width, height, bgra, pitch)` for frames that come as pixels, `keep_view`. `frame_bitmap(dc,
-generation, source)` gives the frame as a bitmap of `dc` and keeps it as the source's `view` until the texture
-changes; `draw_frame(dc, generation, source, dst)` draws it into `dst` and reports the size.
-
-`window_surface(hwnd)` keeps a window's picture in a frame bitmap and shows it through a flip-discard swap chain of the
-window; `WM_PAINT` draws nothing.
-
-| Member | What it does |
-| --- | --- |
-| `prepare(width, height)`, `complete()`, `set_complete()` | Device pixels; `complete()` is false after the frame was made again, so everything must be drawn. |
-| `begin_draw()`, `end_draw()` | The thread's device context with the frame as its target; `end_draw()` is false if the device was lost, and the next `prepare()` makes everything again. |
-| `frame()`, `width()`, `height()` | The frame bitmap and its size. |
-| `scroll(dx, dy)` | Moves the frame's picture, device pixels; false means everything must be drawn. |
-| `present()` | Copies the frame into the swap chain and shows it. |
-| `set_margin(px)`, `set_margin_color(color)` | Extra buffer pixels for a growing window (160 by default, `YURBA_DISPLAY_SWAP_MARGIN`; before the first `present()`) and the colour shown there briefly. |
-| `set_overlay(fn)` | Drawn over the frame on every `present()`; the frame is what backdrop filters read. |
-| `release()` | Drops the swap chain and its buffers. |
-
-`fit_swap_size(hwnd, need_w, need_h, w, h)` limits a swap chain's size with a margin to the window's monitor, but
-never below what is needed now.
+`pixel_format`: `gray8`, `gray16`, `rgb8`, `rgba8` and `bgra8` (straight alpha), `pbgra8` (premultiplied, what
+Direct2D draws). An `image` has `width`, `height`, `format` and `pixels`, rows top to bottom; `data16()` reads
+`gray16` pixels. `decode_options` limits a side (`max_side`, 32767) and the pixel count (`max_pixels`, 100 million).
+Writing takes every format but `gray16`; premultiplied pixels are written straight to a PNG, and a JPEG gets the
+colours over black.
 
 ## Direct3D 12
 
@@ -394,4 +372,4 @@ A `frame` has the image's `index`, `image`, `view`, and two semaphores: wait for
 in [`VK_IMAGE_LAYOUT_PRESENT_SRC_KHR`](https://registry.khronos.org/vulkan/specs/latest/man/html/VkImageLayout.html). `surface_options`: `buffers` (3), `format` (for `sdr`: `B8G8R8A8_UNORM` where the surface
 has it), `color` (`sdr`; `create` returns null if the surface doesn't offer it), `usage` (colour attachment and transfer destination), `vsync` (FIFO; `false`: immediate, which may tear, else mailbox).
 
-Next: [Architecture](04-architecture.md).
+Next: [Drawing](06-draw.md).

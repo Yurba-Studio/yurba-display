@@ -20,7 +20,7 @@ namespace yurba
 					{
 							// Tried first: (HighPart << 32) | LowPart, or 0.
 							uint64_t adapter_luid = 0;
-							display::gpu choice = display::gpu::display;
+							display::gpu_preference choice = display::gpu_preference::display;
 							bool allow_warp = true;
 							bool force_warp = false;
 							D3D_FEATURE_LEVEL min_level = D3D_FEATURE_LEVEL_11_0;
@@ -45,7 +45,7 @@ namespace yurba
 					bool removed() const;
 
 					// A fence on the queue. signal() queues the next value and returns it; wait() blocks until the GPU reaches a
-					// value (false on timeout or a lost device); idle() waits for everything queued so far. Not thread-safe.
+					// value (false on timeout or a lost device); idle() waits for everything queued so far. Any thread.
 					ID3D12Fence* fence() const;
 					uint64_t signal();
 					uint64_t completed() const;

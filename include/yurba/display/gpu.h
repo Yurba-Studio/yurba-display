@@ -8,7 +8,7 @@ namespace yurba
 	namespace display
 	{
 		// The GPU a device is made on when no LUID is given.
-		enum class gpu
+		enum class gpu_preference
 		{
 			display,          // the one driving the main monitor
 			low_power,        // usually the integrated one

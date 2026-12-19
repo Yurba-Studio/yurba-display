@@ -174,7 +174,7 @@ namespace
 
 		d3d12::device::options same;
 		same.adapter_luid = dev->adapter_luid();
-		same.choice = gpu::low_power;
+		same.choice = gpu_preference::low_power;
 
 		auto again = d3d12::device::create(same);
 		check(again && again->adapter_luid() == dev->adapter_luid(), "d3d12 device by LUID");
@@ -205,9 +205,9 @@ namespace
 	X(vkCmdPipelineBarrier)                                                                                                                \
 	X(vkCmdClearColorImage)                                                                                                                \
 	X(vkCmdCopyImageToBuffer)                                                                                                              \
-	X(vkQueueSubmit) X(vkCreateFence) X(vkDestroyFence) X(vkWaitForFences) X(vkResetFences) X(vkResetCommandBuffer) X(vkCreateBuffer)      \
-		X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkAllocateMemory) X(vkFreeMemory) X(vkBindBufferMemory) X(vkMapMemory)       \
-			X(vkUnmapMemory)
+	X(vkQueueSubmit)                                                                                                                       \
+	X(vkCreateFence) X(vkDestroyFence) X(vkWaitForFences) X(vkResetFences) X(vkResetCommandBuffer) X(vkCreateBuffer) X(vkDestroyBuffer)    \
+		X(vkGetBufferMemoryRequirements) X(vkAllocateMemory) X(vkFreeMemory) X(vkBindBufferMemory) X(vkMapMemory) X(vkUnmapMemory)
 			VK_TEST_FNS(T)
 #undef T
 
@@ -360,13 +360,13 @@ namespace
 
 		vulkan::device::options by_luid;
 		by_luid.adapter_luid = dev->adapter_luid();
-		by_luid.choice = gpu::low_power;
+		by_luid.choice = gpu_preference::low_power;
 
 		auto again = vulkan::device::create(by_luid);
 		check(again && again->adapter_luid() == dev->adapter_luid(), "vulkan device by LUID");
 
 		vulkan::device::options fast;
-		fast.choice = gpu::high_performance;
+		fast.choice = gpu_preference::high_performance;
 
 		auto big = vulkan::device::create(fast);
 		check(big && big->properties().deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU, "vulkan high-performance device");

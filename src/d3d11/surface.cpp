@@ -226,6 +226,18 @@ namespace yurba
 
 				return m->result_of(hr);
 			}
+
+			void fit_swap_size(HWND hwnd, UINT need_width, UINT need_height, UINT& width, UINT& height)
+			{
+				MONITORINFO mi = {sizeof mi};
+				if(!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) return;
+
+				const UINT mw = (UINT) std::max(0L, mi.rcMonitor.right - mi.rcMonitor.left);
+				const UINT mh = (UINT) std::max(0L, mi.rcMonitor.bottom - mi.rcMonitor.top);
+
+				width = std::max(need_width, std::min(width, mw));
+				height = std::max(need_height, std::min(height, mh));
+			}
 		} // namespace d3d11
 	} // namespace display
 } // namespace yurba

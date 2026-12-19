@@ -375,7 +375,12 @@ namespace yurba
 				pi.pSwapchains = &m->swap;
 				pi.pImageIndices = &m->current;
 
-				const VkResult r = m->f->vkQueuePresentKHR(m->dev->queue(), &pi);
+				VkResult r;
+				{
+					std::lock_guard<std::mutex> guard(m->dev->queue_lock());
+					r = m->f->vkQueuePresentKHR(m->dev->queue(), &pi);
+				}
+
 				m->current = UINT32_MAX;
 
 				if(r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)

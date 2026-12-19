@@ -1,9 +1,9 @@
 # YurbaDisplay
 
-Win32 windows and Direct3D 11, Direct3D 12 and Vulkan presentation for Windows programs: the window, the device and the
-swap chain, without a renderer
+Win32 windows, Direct3D 11, Direct3D 12 and Vulkan devices and swap chains, 2D drawing, and one GPU interface over the
+three APIs, for Windows programs
 
-[Documentation](docs/index.md) ⋅ [Getting started](docs/01-start.md) ⋅ [Building](docs/02-building.md) ⋅ [API](docs/03-api.md)
+[Documentation](docs/index.md) ⋅ [Getting started](docs/01-start.md) ⋅ [Building](docs/02-building.md) ⋅ [API](docs/03-api.md) ⋅ [Drawing](docs/06-draw.md) ⋅ [GPU](docs/07-gpu.md)
 
 ```cpp
 #include <yurba/display/window.h>
@@ -46,16 +46,22 @@ ev.surface = surface.get();
   itself, or in a composition surface handle from another process; buffers larger than the window without
   stretching; a frame latency waitable object; SDR, 10-bit, HDR10 and scRGB colour modes with HDR metadata; resized
   in place, presented as is or from a copy of a texture, with device loss told apart from other failures.
-- **Direct2D** (`yurba/display/d2d.h`): one shared Direct3D 11 device per process with the Direct2D, DirectWrite and
-  WIC factories, device contexts per thread, a lost device made again under a new generation; video frames as textures
-  a renderer draws as bitmaps; a window's frame bitmap presented through a swap chain, scrolled in place, with a margin
-  for a growing window.
+- **Pictures** (`yurba/display/image.h`): files and memory read through Windows Imaging Component into straight or
+  premultiplied RGBA/BGRA, RGB, 8- and 16-bit grey, or straight into the caller's memory; PNG and JPEG written.
 - **Direct3D 12 and Vulkan** (`yurba/display/d3d12.h`, `yurba/display/vulkan.h`): a device on the same GPU the
   Direct3D 11 one picks, with its queue (and, for Direct3D 12, a fence); swap chains in a window, resized and presented,
   with device loss reported. Vulkan is loaded at run time, so a computer without a Vulkan driver only gets no device.
+- **Drawing** (`yurba/display/draw.h`): 2D shapes, gradients and patterns, bitmaps, image effects, DirectWrite text,
+  clips and layers, drawn by Direct2D, by shaders on Direct3D 11, Direct3D 12 or Vulkan, or in software (`YURBA_DRAW`); one Direct3D 11 device
+  per process that video decoders share; a lost device made
+  again under a new generation; video frames drawn as bitmaps; a window's frame presented through a swap chain,
+  scrolled in place, with a margin for a growing window.
+- **GPU** (`yurba/display/gpu/device.h`): one interface for Direct3D 11, Direct3D 12 and Vulkan: buffers, textures,
+  samplers, pipelines with their state baked in, commands recorded in order, timers and swap chains; DXBC or SPIR-V
+  shaders with one binding model, and SPIR-V reflection.
 
 Each part is a header and a CMake target of its own: `yurba-display` (windows, monitors, GPU choice), `yurba-display-d3d11`,
-`yurba-display-d2d`, `yurba-display-d3d12` and `yurba-display-vulkan`. A program links only the APIs it draws with.
+`yurba-display-image`, `yurba-display-d3d12`, `yurba-display-vulkan`, `yurba-display-draw` and `yurba-display-gpu`. A program links only the APIs it draws with.
 
 ## Build and test
 

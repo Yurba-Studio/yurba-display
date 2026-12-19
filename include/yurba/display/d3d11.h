@@ -21,7 +21,7 @@ namespace yurba
 					{
 							// Tried first: (HighPart << 32) | LowPart, or 0.
 							uint64_t adapter_luid = 0;
-							display::gpu choice = display::gpu::display;
+							display::gpu_preference choice = display::gpu_preference::display;
 							// Fall back to the software renderer when no GPU works.
 							bool allow_warp = true;
 							bool force_warp = false;
@@ -138,6 +138,10 @@ namespace yurba
 					surface();
 					std::unique_ptr<impl> m;
 			};
+
+			// A swap chain's buffers carry a margin for a growing window; a window can't outgrow its monitor, so width and
+			// height (buffers with the margin) stop there, but never below what is needed now.
+			void fit_swap_size(HWND hwnd, UINT need_width, UINT need_height, UINT& width, UINT& height);
 		} // namespace d3d11
 	} // namespace display
 } // namespace yurba

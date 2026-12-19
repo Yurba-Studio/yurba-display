@@ -1,6 +1,8 @@
 // Called from display_test.cpp.
 #include <yurba/display/window.h>
-#include <yurba/display/d2d.h>
+#include "../src/draw/d2d/shared.h"
+#include <yurba/display/video.h>
+#include "../src/draw/d2d/native.h"
 #include <thread>
 
 using namespace yurba::display;
@@ -89,16 +91,16 @@ namespace
 		check(!g.paint_pixels(nullptr, 4, 4, [](ID2D1DeviceContext5*) {}), "d2d paint_pixels without pixels");
 	}
 
-	struct test_source : d2d::video_source
+	struct test_source : video_source
 	{
-			d2d::frame_slot slot;
+			frame_slot slot;
 			double drawn_w = 0;
 
 			bool take_frame() override { return false; }
 
 			bool frame_ready() const override { return slot.texture != nullptr; }
 
-			d2d::video_frame current_frame() override { return slot.frame(); }
+			video_frame current_frame() override { return slot.frame(); }
 
 			void keep_view(ID3D11Texture2D* t, ComPtr<IUnknown> v) override { slot.keep_view(t, std::move(v)); }
 
@@ -126,12 +128,16 @@ namespace
 
 		ID2D1DeviceContext5* dc = g.thread_context();
 		const uint64_t gen = g.generation_of(dc);
-		ComPtr<ID2D1Bitmap1> b = d2d::frame_bitmap(dc, gen, s);
+		std::unique_ptr<draw::context> c = draw::d2d::wrap(dc);
+		draw::bitmap_ptr b = draw::video_bitmap(*c, s);
+		ID2D1Bitmap1* native = b ? draw::d2d::native(*b) : nullptr;
 
-		check(b && b->GetPixelSize().width == 8 && s.slot.view, "d2d frame_bitmap keeps its view");
-		check(d2d::frame_bitmap(dc, gen, s).Get() == b.Get(), "d2d frame_bitmap reuses the view");
-		check(!d2d::frame_bitmap(dc, gen + 1, s), "d2d frame_bitmap: none for another generation");
-		check(read_pixel(dc, b.Get(), 3, 2) == 0xFFFF0000u, "d2d frame_bitmap shows the uploaded pixels");
+		check(native && native->GetPixelSize().width == 8 && s.slot.view, "d2d video_bitmap keeps its view");
+		check(native && draw::d2d::native(*draw::video_bitmap(*c, s)) == native, "d2d video_bitmap reuses the view");
+		s.slot.generation = gen + 1;
+		check(!draw::video_bitmap(*c, s), "d2d video_bitmap: none for another generation");
+		s.slot.generation = gen;
+		check(native && read_pixel(dc, native, 3, 2) == 0xFFFF0000u, "d2d video_bitmap shows the uploaded pixels");
 
 		check(s.slot.upload(16, 4, nullptr, 64) == false, "d2d frame_slot upload without pixels");
 
@@ -149,12 +155,12 @@ namespace
 		dc->BeginDraw();
 		dc->SetTransform(D2D1::Matrix3x2F::Scale(2, 2));
 
-		d2d::draw_frame(dc, gen, s, D2D1::RectF(0, 0, 10, 5));
+		draw::draw_video(*c, s, {0, 0, 10, 5});
 
 		dc->EndDraw();
 		dc->SetTarget(nullptr);
 
-		check(s.drawn_w == 20, "d2d draw_frame reports the device px drawn");
+		check(s.drawn_w == 20, "d2d draw_video reports the device px drawn");
 	}
 
 	void test_window_surface()
@@ -215,9 +221,9 @@ namespace
 
 		uint32_t need_w = 100, need_h = 100, bw = 1u << 20, bh = 1u << 20;
 
-		d2d::fit_swap_size(w->hwnd(), need_w, need_h, bw, bh);
+		yurba::display::d3d11::fit_swap_size(w->hwnd(), need_w, need_h, bw, bh);
 
-		check(bw >= need_w && bh >= need_h && bw < (1u << 20) && bh < (1u << 20), "d2d fit_swap_size stops at the monitor");
+		check(bw >= need_w && bh >= need_h && bw < (1u << 20) && bh < (1u << 20), "fit_swap_size stops at the monitor");
 	}
 } // namespace
 

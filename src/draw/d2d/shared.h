@@ -1,6 +1,6 @@
 #pragma once
 
-#include "d3d11.h"
+#include <yurba/display/d3d11.h>
 #include <d2d1_3.h>
 #include <dwrite_3.h>
 #include <wincodec.h>
@@ -95,71 +95,6 @@ namespace yurba
 					bool m_warp = false;
 					UINT m_max_size = 0;
 			};
-
-			// A video frame: a BGRA texture on shared()'s device of that generation. view is what a renderer made of the texture
-			// (a Direct2D bitmap), kept with it until the texture changes.
-			struct video_frame
-			{
-					ComPtr<ID3D11Texture2D> texture;
-					uint64_t generation = 0;
-					ComPtr<IUnknown> view;
-			};
-
-			// Something that shows video: a player, a camera, frames from another process.
-			class video_source
-			{
-				public:
-					virtual ~video_source() = default;
-					// the newest frame into the texture; false if there was none
-					virtual bool take_frame() = 0;
-					virtual bool frame_ready() const = 0;
-					// a null texture without a frame
-					virtual video_frame current_frame() = 0;
-					virtual void keep_view(ID3D11Texture2D* texture, ComPtr<IUnknown> view) = 0;
-
-					// the device px the frames are shown at, so they can be decoded smaller
-					virtual void drawn_at(double /*width*/, double /*height*/) {}
-
-					virtual void canvas_reads() {}
-			};
-
-			// A video_source's frame, guarded by the source's lock.
-			struct frame_slot
-			{
-					ComPtr<ID3D11Texture2D> texture;
-					uint64_t generation = 0;
-					ComPtr<IUnknown> view;
-
-					void set(ComPtr<ID3D11Texture2D> t, uint64_t gen)
-					{
-						texture = std::move(t);
-						generation = gen;
-						view.Reset();
-					}
-
-					void reset() { set(nullptr, 0); }
-
-					video_frame frame() const { return {texture, generation, view}; }
-
-					void keep_view(ID3D11Texture2D* t, ComPtr<IUnknown> v)
-					{
-						if(t && t == texture.Get()) view = std::move(v);
-					}
-
-					// width x height BGRA pixels in; the texture is made anew when the size or the device changed
-					bool upload(UINT width, UINT height, const void* bgra, UINT pitch);
-					UINT width() const;
-					UINT height() const;
-			};
-
-			// The frame as a bitmap of dc, whose resources are of generation; null without a frame on that device.
-			ComPtr<ID2D1Bitmap1> frame_bitmap(ID2D1DeviceContext5* dc, uint64_t generation, video_source& source);
-			// Draws the frame into dst and tells the source the size it was drawn at.
-			void draw_frame(ID2D1DeviceContext5* dc, uint64_t generation, video_source& source, const D2D1_RECT_F& dst);
-
-			// A swap chain's buffers carry a margin for a growing window; a window can't outgrow its monitor, so width and
-			// height (buffers with the margin) stop there, but never below what is needed now.
-			void fit_swap_size(HWND hwnd, UINT need_width, UINT need_height, UINT& width, UINT& height);
 
 			// A window's frame presented through a flip-model swap chain; WM_PAINT draws nothing.
 			class window_surface

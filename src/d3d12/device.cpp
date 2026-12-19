@@ -2,6 +2,7 @@
 #include "../common/adapter.h"
 #include <d3d12sdklayers.h>
 #include <dcomp.h>
+#include <mutex>
 
 namespace yurba
 {
@@ -23,7 +24,7 @@ namespace yurba
 					ComPtr<IDCompositionDevice> composition;
 					bool composition_tried = false;
 					ComPtr<ID3D12Fence> fence;
-					HANDLE event = nullptr;
+					std::mutex signal_lock;
 					uint64_t next = 0;
 					uint64_t luid = 0;
 					bool warp = false;
@@ -34,12 +35,22 @@ namespace yurba
 						if(fence && queue)
 						{
 							const uint64_t v = ++next;
-							if(SUCCEEDED(queue->Signal(fence.Get(), v)) && fence->GetCompletedValue() < v &&
-							   SUCCEEDED(fence->SetEventOnCompletion(v, event)))
-								WaitForSingleObject(event, 5000);
+							if(SUCCEEDED(queue->Signal(fence.Get(), v))) reach(v, 5000);
 						}
+					}
 
-						if(event) CloseHandle(event);
+					bool reach(uint64_t value, DWORD timeout_ms) const
+					{
+						if(fence->GetCompletedValue() >= value) return true;
+						if(timeout_ms == INFINITE) return SUCCEEDED(fence->SetEventOnCompletion(value, nullptr));
+
+						HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+						if(!event) return false;
+
+						const bool reached =
+							SUCCEEDED(fence->SetEventOnCompletion(value, event)) && WaitForSingleObject(event, timeout_ms) == WAIT_OBJECT_0;
+						CloseHandle(event);
+						return reached;
 					}
 			};
 
@@ -126,9 +137,6 @@ namespace yurba
 
 				if(FAILED(m.d3d->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m.fence)))) return nullptr;
 
-				m.event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-				if(!m.event) return nullptr;
-
 				return d;
 			}
 
@@ -186,6 +194,7 @@ namespace yurba
 
 			uint64_t device::signal()
 			{
+				std::lock_guard<std::mutex> guard(m->signal_lock);
 				const uint64_t v = ++m->next;
 				m->queue->Signal(m->fence.Get(), v);
 				return v;
@@ -196,8 +205,7 @@ namespace yurba
 				// a removed device's fence reads UINT64_MAX, so the first check returns
 				if(m->fence->GetCompletedValue() >= value) return true;
 				if(removed()) return false;
-				if(FAILED(m->fence->SetEventOnCompletion(value, m->event))) return false;
-				return WaitForSingleObject(m->event, timeout_ms) == WAIT_OBJECT_0;
+				return m->reach(value, timeout_ms);
 			}
 
 			void device::idle()

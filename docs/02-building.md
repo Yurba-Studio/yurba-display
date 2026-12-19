@@ -1,16 +1,18 @@
 # Building
 
-YurbaDisplay is five static libraries and a test (`display_test`), built with CMake and Ninja:
+YurbaDisplay is seven static libraries and a test (`display_test`), built with CMake and Ninja:
 
 | Target | Header | What it has |
 | --- | --- | --- |
 | `yurba-display` | `yurba/display/window.h`, `yurba/display/gpu.h` | Windows, message windows, GPU choice |
 | `yurba-display-d3d11` | `yurba/display/d3d11.h` | The Direct3D 11 device and surface |
-| `yurba-display-d2d` | `yurba/display/d2d.h` | Direct2D on the process's shared device, video frames, window frames (brings `yurba-display-d3d11`) |
+| `yurba-display-image` | `yurba/display/image.h` | Pictures read and written through Windows Imaging Component |
 | `yurba-display-d3d12` | `yurba/display/d3d12.h` | The Direct3D 12 device and surface |
 | `yurba-display-vulkan` | `yurba/display/vulkan.h` | The Vulkan device and surface |
+| `yurba-display-draw` | `yurba/display/draw.h`, `yurba/display/video.h` | 2D drawing, video frames and window frames on Direct2D, shaders on Direct3D 11, Direct3D 12 or Vulkan, or in software (brings `yurba-display-d3d11` and `yurba-display-gpu`) |
+| `yurba-display-gpu` | `yurba/display/gpu/device.h` | Drawing on Direct3D 11, Direct3D 12 and Vulkan (brings the three device targets) |
 
-Each API target brings `yurba-display` with it.
+Each API target brings `yurba-display` with it; `yurba-display-image` needs none of the others.
 
 ## Requirements
 
@@ -65,6 +67,15 @@ target_link_libraries(my_app PRIVATE yurba-display-d3d11)
 ```
 
 The targets bring their include folders and the Windows libraries they need: `yurba-display` has `dxgi`, `dcomp`, `dwmapi`, `shcore`, `user32`, `gdi32` and
-`advapi32`; `-d3d11` adds `d3d11`, `-d3d12` adds `d3d12`, and `-vulkan` adds the Vulkan headers and links nothing.
+`advapi32`; `-d3d11` adds `d3d11`, `-d3d12` adds `d3d12`, `-vulkan` adds the Vulkan headers and links nothing, and `-gpu` adds
+`d3dcompiler`. The gpu drawing backend's shaders are built with `fxc` from the Windows SDK.
+
+Their SPIR-V is in `src/draw/gpu/spirv`. After a change to `src/draw/gpu/*.hlsl` make it again with
+[Slang](https://github.com/shader-slang/slang) in `YURBA_SLANG` (`../deps/slang` by default); `display_test` fails while it
+is out of date:
+
+```powershell
+cmake --build --preset x64-release --target yurba-display-spirv
+```
 
 Next: [API](03-api.md).

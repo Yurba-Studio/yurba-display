@@ -17,9 +17,23 @@ include/yurba/display/   gpu.h, window.h, monitor.h, d3d11.h, d3d12.h, vulkan.h
 src/common/              adapter: picking the GPU; swap_chain: the DXGI swap chain both Direct3D surfaces make
 src/window/              window, message_window, monitor
 src/d3d11/               device, surface
-src/d2d/                 shared: the process's device and factories; video: frames as textures; window_surface
+src/image/               image: reading and writing pictures through WIC
 src/d3d12/               device, surface
 src/vulkan/              loader (vulkan-1.dll and the function table), device, surface; internal.h is what they share
+src/draw/                types and path: the API's own types; raster: paths flattened and rasterized into strips;
+                         glyphs: glyph masks, colour layers and text layout runs from DirectWrite; mesh.h: Coons
+                         patch cells; bounds.h: the context that finds where a recording reaches
+src/draw/d2d/            the backend on Direct2D: shared (the process's device and factories), draw (the draw types),
+                         video (frames as textures), window_surface
+src/draw/gpu/            the backend that batches shapes for display::gpu: backend (a device and its shaders), texture
+                         (textures, those of Direct3D 11 among them), bitmap, context and shapes (the batch), plan
+                         (what of it is drawn and how), text, layers, effects, device, window_surface, atlas (glyphs);
+                         quad.hlsl, plain.hlsl and filter.hlsl (built by fxc into bytecode headers), spirv/ (the same
+                         for Vulkan, made by tools/spirv)
+src/draw/cpu/            the software backend: pixmap (pixels, paints, blending), context, text, resample (cubic images),
+                         effects, record, device
+src/gpu/                 common: what all backends share; d3d11/, d3d12/, vulkan/: device and commands of each
+                         (vulkan/reflect: reading SPIR-V bindings)
 ```
 
 `common` and `window` build `yurba-display`; each API folder is a target of its own on top of it.
@@ -107,10 +121,10 @@ Full screen is a borderless window over the monitor ([`WS_POPUP`](https://learn.
 Alt+Tab, overlays and other monitors keep working, and with a flip swap chain covering the monitor DWM can hand it to
 the display directly. The window's style and placement are saved and restored.
 
-## Direct2D
+## Drawing on Direct2D
 
-`d2d::shared` makes its device on first use, on the adapter that drives the primary monitor: on a laptop's own screen
-that is the integrated GPU, and the discrete one's driver stays out of the process. `prefer_adapter(luid)` or
+The Direct2D backend makes its device on first use, on the adapter that drives the primary monitor: on a laptop's own screen
+that is the integrated GPU, and the discrete one's driver stays out of the process. `draw::device::prefer_adapter(luid)` or
 `YURBA_DISPLAY_GPU` picks another. Without a usable GPU, or with `YURBA_DISPLAY_D2D=warp`, drawing uses WARP. The
 device has video support, so Media Foundation's decoders can use it, and is protected for use from several threads.
 Its frame latency is left as DXGI sets it; each swap chain sets its own.
@@ -133,9 +147,117 @@ the window. The buffers stop at the size of the window's monitor (`fit_swap_size
 | `YURBA_DISPLAY_GPU=low` | The power-saving adapter (with the monitor on another GPU both drivers load and every frame is copied across) |
 | `YURBA_DISPLAY_GPU=high` | The system's default adapter |
 | `YURBA_DISPLAY_D2D=warp` | Software rendering through WARP |
+| `YURBA_DRAW=gpu`, `dx12`, `vulkan` | Drawing through `display::gpu` on Direct3D 11, Direct3D 12 or Vulkan (below) |
+| `YURBA_DRAW=cpu` | Drawing in software (below) |
+| `YURBA_DRAW_LOG=1` | At exit, how many calls the gpu device couldn't draw, by call and reason, and how many pixels it drew and skipped; messages of the Direct3D 12 debug layer and Vulkan's validation layer as they come |
 | `YURBA_DISPLAY_D2D_DEBUG` | Direct2D debug layer messages (debug builds) |
 | `YURBA_DISPLAY_D2D_LOG=<file>` | Swap-chain failures |
 | `YURBA_DISPLAY_SWAP_MARGIN=<px>` | Extra swap-chain size while a window grows (default 160, at most 1000) |
+
+## Drawing on the GPU
+
+The gpu device draws without a Direct2D device context. Calls become quads, batched per context, and the batch is
+drawn under `device_lock` through a `display::gpu` device: one adopted on the shared Direct3D 11 device, with a device
+context state of its own so other users' bindings stay as they were, or a Direct3D 12 or Vulkan device on the same GPU.
+An API that can't start there or can't open Direct3D 11 textures gives way to Direct3D 11. The batch is drawn before
+a bitmap is copied, written or mapped, so those see everything drawn so far. As in Direct2D, a clip applies only to
+the target it was pushed on. The Direct2D factory still outlines strokes (`Widen`) and glyphs. `YURBA_DRAW_LOG=1`
+counts the calls that draw nothing: a run without a font face, more than 1024 gradient stops, an image of another
+backend.
+
+Before a batch is drawn, `plan` goes over it. From back to front it drops the quads that lie wholly under an opaque one
+drawn later. Rectangles on whole pixels in one colour or with a bitmap go to `plain.hlsl`, a shader without coverage,
+and opaque ones are drawn without blending. A large rounded or fractional rectangle is split into a plain inside and four
+bands for its edges, a large outline or shadow into the bands alone. Page backgrounds, tiles and frames are plain, so
+most pixels take this path; on Wikipedia and GitHub dropping hidden quads saves about 60% of the pixels, and what an
+opaque quad still covers partly is under 10% of the rest, so there is no depth buffer.
+
+Textures are Direct3D 11's where something else makes them: video frames, swap chain buffers, the textures of a host.
+On Direct3D 12 and Vulkan such a texture is opened by its NT handle, or copied through a shared texture when it has none
+or has a keyed mutex. A shared fence orders the two APIs: a batch waits for what Direct3D 11 wrote before it, and
+Direct3D 11's next use waits for the batch. `bitmap_options::overwritten` leaves out the copy in.
+
+Glyphs, the strip texture, spare layer and effect textures (those used in the last two seconds, at most eight) belong to
+the device and serve every context.
+
+Paths, dashed, joined and capped strokes (outlined by Direct2D's `Widen`) and hairlines go through the rasterizer in
+`src/draw/raster`: curves are flattened to 0.1 device pixel (Wang's formula for cubics, SVG's arc conversion), each
+line adds signed area to the cells it crosses at four sub-rows per pixel, and the fill rule applies per sub-row. Rows of
+four pixels become strips: 4×4 tiles that are wholly inside become spans drawn with full coverage, and the rest copy
+their coverage into an 8-bit strip texture read by the shader. Direct2D quantizes edge coverage to sixteenths, so the
+strips differ from it by up to that much along edges.
+
+A box shadow is drawn in one quad: across, the coverage of a blurred edge is the error function; in the rows of the
+rounded corners, twelve samples of the gaussian sum the blurred rows.
+
+The pixel shader takes coverage from the shape: exact per axis for rectangles, from a signed distance and its screen
+derivative for curves, multiplied by the clip's. Gradient stops live in a float texture, 64 to a row, a gradient in as
+many rows as it needs, and are interpolated in the shader premultiplied in sRGB, as CSS and Chrome do (Direct2D
+interpolates straight alpha and softens hard stops over a pixel). A pattern paint samples its bitmap with bilinear or
+nearest filtering and clamp, wrap or mirror per axis; other interpolations sample bilinearly. The copy, add, min and
+max primitive blends have pipelines of their own; copy replaces the target where the paint is transparent, as
+Direct2D does, and min adds the uncovered part to the colour so the target stays there. Bitmaps are B8G8R8A8
+textures; a `cpu_read` bitmap is a readback buffer. A recording is drawn once into a texture as large as what it
+reaches, found by drawing it first into a context that only collects bounds.
+
+A bitmap drawn with cubic interpolation under a scale and translation is resampled into a scratch texture first, one
+pass per axis, with the Catmull-Rom kernel Direct2D uses; high quality cubic widens the kernel by the scale when the
+image gets smaller, up to 64 times. Under a turn a cubic image samples bilinearly.
+
+A gradient mesh is a grid of cells per Coons patch, each cell in the colour at its middle and covering every pixel it
+touches, so cells meet without gaps: enough cells that the colour changes by about two levels from one to the next.
+Direct2D's own mesh is 1-3 levels off the exact colours, the cells under one.
+
+A layer is a texture as large as the target, cleared (or copied from the target with `from_background`) where the
+layer can change anything. Popping it multiplies the texture by an opacity paint other than a solid colour (a pipeline
+that keeps the target times the paint's alpha), then draws it back with the layer's opacity, its mask rasterized into
+strips like a path. An aliased mask counts a pixel when half of it is covered. Content bounds under a turn clip as a
+mask of their rectangle.
+
+`create_effect` gives an effect that keeps its settings and inputs. `draw_image` of an effect runs the graph on the GPU, one pass of `filter.hlsl` per step into scratch textures, then draws the
+result: blurs as two passes of a gaussian to three sigma (a hard border goes on with the edge pixels past the edge, as
+Direct2D's does), shadows as a blur of alpha tinted with the colour, colour matrices on straight colours, transforms
+with bilinear or nearest sampling, Porter-Duff composites, `mask_invert` (the target inverted times the image, as
+Direct2D does), W3C blends, dissolve (a hash of the pixel against the image's alpha) and alpha masks. A blur over 256 pixels a side
+first averages boxes of an odd width n and then samples the gaussian every n pixels, which follows it to about 1%;
+Direct2D shrinks such blurs and is about two levels off. Crops and whole-pixel moves only change where the result is
+read from; any other image transform resamples it. An image drawn in a Porter-Duff mode the blend state can't do is
+composited with the target in a filter pass, over the clip for the modes that clear what the image doesn't cover. An
+image under a transform other than a whole-pixel move is a quad sampling its texture; other than `source_over` it
+draws nothing.
+
+Glyph runs under a scale and translation become a quad per glyph from an atlas texture. Each missing glyph is a
+DirectWrite coverage mask, written into the atlas at the phase Direct2D would place the glyph at. Where DirectWrite's
+recommended rendering mode for the font and size is `NATURAL_SYMMETRIC`, that is quarters of a pixel both ways in
+grayscale, sixths across and fifths down with ClearType; below that size, eighths (sixths with ClearType) across and
+whole pixels down. Aliased glyphs take whole pixels. The shader adds the system's contrast and gamma correction as Direct2D does, both measured from Direct2D's
+output: the contrast fades from full at a text lightness (0.30 r + 0.59 g + 0.11 b) of 0.5 to none at 0.75, and the
+gamma correction is a curve in the coverage and the colour's intensity with coefficients fitted per system gamma from
+1.0 to 2.2. ClearType leaves a weight per colour channel through dual-source blending. Each glyph is blended on its
+own, so where neighbours' edges share a pixel the result differs a little from Direct2D's, which adds up a run's
+coverage first. The atlas starts at 512 px and grows up to 2048 px; a full atlas is replaced by a new one, and a run
+larger than the atlas is drawn as masks.
+
+Turned, skewed or mirrored glyphs and glyphs with a pattern paint are masks from DirectWrite's glyph run analysis under
+the whole transform, written into the strip texture in bands of four rows. Text with a gradient or pattern paint keeps
+the glyph masks and takes its colour per pixel from the paint, as Direct2D does. Colour fonts are split into their
+layers, each drawn as a run of its own. Glyphs larger than 160 px and text with standard antialiasing fill the glyph
+outlines. Text layouts are drawn as their glyph runs and the rectangles of their underlines and strikethroughs.
+
+A window surface draws into an opaque frame texture. `present` draws the frame and the overlay into the back buffer of
+a plain swap chain (flip discard, buffers larger than the window by the margin) and presents it; on Direct3D 12 and
+Vulkan the buffers are the window's size and the frame is copied into them. GDI device contexts
+(`create_dc_target`) and `paint_pixels` are drawn by the cpu device.
+
+## Drawing in software
+
+The cpu device draws into `pixmap`s of premultiplied BGRA memory with the same rasterizer as the gpu device. Clips are
+rectangles of whole device pixels; a clip under a rotation or a layer is an offscreen pixmap blended back with its
+mask and opacity. Glyphs are masks from DirectWrite's glyph run analysis at the phases Direct2D places them at, blended
+with the gpu device's contrast and gamma and coloured per pixel by the paint; colour fonts are split into their layers,
+and text over 160 px fills the glyph outlines. Cubic images are resampled as on the GPU.
+Effects run on pixmaps, `record` draws into a pixmap as large as what was drawn, and a window surface presents with
+`SetDIBitsToDevice`.
 
 ## Direct3D 12 and Vulkan
 
@@ -154,5 +276,40 @@ the present mode changed or the driver says it is out of date, and counts it in 
 on that device is dead: drop the surfaces, make a new device (or adopt the renderer's new one), and make new
 surfaces. `device::removed()` checks without presenting. The Direct3D 12 device has `removed()` too; a Vulkan
 surface's `acquire` and `present` return `lost` and set `device::lost()`.
+
+## The GPU backends
+
+Each backend keeps its pipelines by a key of their description, its samplers by their description, and binds only what
+changed since the last draw. A program's `set_constants` copies the bytes at once, so the draws recorded before keep
+theirs.
+
+- **Direct3D 11** records into the immediate context. Constant buffers are dynamic buffers per slot and size, written
+  with `WRITE_DISCARD`. A clear inside a rectangle and a depth resolve are full-screen passes of the backend's own
+  shaders.
+- **Direct3D 12** records one command list a frame with `frame_latency` frames in flight. Buffer and texture writes are copies from
+  an upload ring, in order with the draws. Each resource knows the state the list leaves it in and gets a barrier when
+  a use needs another. One root signature serves every shader: `b0`..`b13` as root constant buffers (all bound, since
+  reflection doesn't list every slot a shader reads), `t0`..`t31` as a table copied into a shader-visible ring when
+  the textures change, and each stage's 16 samplers as a table kept by what it holds. Units a shader reads with
+  nothing bound get null views of the shape it declares.
+- **Vulkan** records with dynamic rendering (Vulkan 1.3). `copy_from` submits what was recorded so far before it
+  acquires the swap chain image, so only the copy into the image waits for it. Memory comes from 64 MB blocks (`memory_block`), of which an
+  emptied one goes back to the driver when another is empty too; constants and uploads from a ring of
+  host-visible chunks per frame. Each draw writes a descriptor set of set 0 from per-frame pools (256 sets, each next one twice as large up to 4096), reused while the
+  bindings stay the same. Units with nothing bound read 1x1 images of zeros of the declared shape; inputs no stream
+  feeds read a (0, 0, 0, 1) vertex buffer. `copy_from` blits the frame into the swap chain image, turning rows over
+  by swapping the source offsets. Textures of Direct3D 11 are imported as `D3D11_TEXTURE` memory and its fences as
+  timeline semaphores; `acquire` and `release` change the owner between `VK_QUEUE_FAMILY_EXTERNAL` and the queue. The
+  validation layer starts an imported image in `UNDEFINED` and reports each one's first `acquire` (it comes in `GENERAL`).
+
+`device::share` makes a second device on the same native device and queue, with its own command list, allocators,
+upload ring, descriptors and pipelines, so each records on its own thread without a lock around a frame. Submissions
+to the queue are locked; their order is the order the GPU runs them in, so no fence is needed between the two.
+`publish` submits everything recorded with the texture's move to the sampled state last, and `view_of` gives the other
+device a texture that its commands only sample and never transition.
+
+`draw::device::use_device` draws through such a shared device. It starts a new generation, and drawing makes no Direct3D
+11 device until a video frame or a window surface asks for one. A `shared_picture` copies the changed rectangles of a
+finished bitmap into the published texture in one submission, so the program samples whole pictures only.
 
 Next: [Testing](05-testing.md).

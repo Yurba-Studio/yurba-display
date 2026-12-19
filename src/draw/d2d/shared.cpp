@@ -1,4 +1,4 @@
-#include <yurba/display/d2d.h>
+#include "shared.h"
 #include <dxgi1_6.h>
 #include <algorithm>
 #include <cstdlib>
@@ -51,9 +51,9 @@ namespace yurba
 				// out. Drawing on another GPU than the monitor's keeps textures in system memory and copies every frame across.
 				const char* gpu = getenv("YURBA_DISPLAY_GPU");
 				if(gpu && !_stricmp(gpu, "high"))
-					o.choice = display::gpu::system_default;
+					o.choice = display::gpu_preference::system_default;
 				else if(gpu && !_stricmp(gpu, "low"))
-					o.choice = display::gpu::low_power;
+					o.choice = display::gpu_preference::low_power;
 
 				// Media Foundation's video decoders share this device; Direct2D and the swap chains use it from several threads
 				o.video = true;
@@ -281,18 +281,6 @@ namespace yurba
 				last_gen = m_generation.load();
 
 				return last_gen;
-			}
-
-			void fit_swap_size(HWND hwnd, UINT need_width, UINT need_height, UINT& width, UINT& height)
-			{
-				MONITORINFO mi = {sizeof mi};
-				if(!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) return;
-
-				UINT mw = (UINT) std::max(0L, mi.rcMonitor.right - mi.rcMonitor.left);
-				UINT mh = (UINT) std::max(0L, mi.rcMonitor.bottom - mi.rcMonitor.top);
-
-				width = std::max(need_width, std::min(width, mw));
-				height = std::max(need_height, std::min(height, mh));
 			}
 		} // namespace d2d
 	} // namespace display

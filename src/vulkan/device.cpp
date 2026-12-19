@@ -50,7 +50,7 @@ namespace yurba
 				}
 
 				// Lower is better: the GPU the program named, then the one the Direct3D parts would pick, then by kind.
-				int rank(VkPhysicalDeviceType type, uint64_t luid, uint64_t named, uint64_t chosen, gpu choice)
+				int rank(VkPhysicalDeviceType type, uint64_t luid, uint64_t named, uint64_t chosen, gpu_preference choice)
 				{
 					if(named && luid == named) return 0;
 					if(chosen && luid == chosen) return 1;
@@ -58,8 +58,8 @@ namespace yurba
 					const bool discrete = type == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
 					const bool integrated = type == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
 
-					if(choice == gpu::high_performance) return discrete ? 2 : integrated ? 3 : 4;
-					if(choice == gpu::low_power) return integrated ? 2 : discrete ? 3 : 4;
+					if(choice == gpu_preference::high_performance) return discrete ? 2 : integrated ? 3 : 4;
+					if(choice == gpu_preference::low_power) return integrated ? 2 : discrete ? 3 : 4;
 					return discrete || integrated ? 2 : 4;
 				}
 
@@ -317,6 +317,11 @@ namespace yurba
 				return m->queue;
 			}
 
+			std::mutex& device::queue_lock() const
+			{
+				return m->queue_lock;
+			}
+
 			uint32_t device::queue_family() const
 			{
 				return m->family;
@@ -375,6 +380,7 @@ namespace yurba
 
 			void device::idle()
 			{
+				std::lock_guard<std::mutex> guard(m->queue_lock);
 				if(m->f.vkDeviceWaitIdle(m->dev) == VK_ERROR_DEVICE_LOST) m->lost = true;
 			}
 		} // namespace vulkan

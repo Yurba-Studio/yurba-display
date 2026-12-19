@@ -148,17 +148,17 @@ namespace
 		device::options v;
 		v.video = true;
 		v.multithread_protected = true;
-		v.choice = gpu::low_power;
+		v.choice = gpu_preference::low_power;
 		auto video = device::create(v);
 		ComPtr<ID3D11VideoDevice> vd;
 		check(video && SUCCEEDED(video->d3d()->QueryInterface(IID_PPV_ARGS(&vd))), "video support");
 
 		device::options sys;
-		sys.choice = gpu::system_default;
+		sys.choice = gpu_preference::system_default;
 		check(device::create(sys) != nullptr, "system default adapter");
 
 		device::options fast;
-		fast.choice = gpu::high_performance;
+		fast.choice = gpu_preference::high_performance;
 		auto big = device::create(fast);
 		check(big && !big->warp(), "high-performance adapter");
 
@@ -921,6 +921,10 @@ void gpu_pump()
 
 void test_gpu_backends();
 void test_d2d();
+void test_image();
+void test_rhi();
+void test_draw();
+void test_host();
 
 int main()
 {
@@ -941,6 +945,10 @@ int main()
 	test_color_modes(false);
 	test_gpu_backends();
 	test_d2d();
+	test_image();
+	test_rhi();
+	test_draw();
+	test_host();
 
 	std::printf("%d passed, %d failed\n", passes, failures);
 	return failures ? 1 : 0;
