@@ -113,6 +113,14 @@ namespace yurba
 				exclude
 			};
 
+			// A rectangle with an elliptic radius per corner: top left, top right, bottom right, bottom left. Radii that
+			// overlap are already scaled down.
+			struct rounded_box
+			{
+					rect r;
+					size radii[4];
+			};
+
 			// A shape, shared by its copies. Each backend makes its own form of it once and keeps it with the shape.
 			class path
 			{
@@ -144,6 +152,7 @@ namespace yurba
 					static path from_rect(const rect& r);
 					static path from_ellipse(point center, float rx, float ry);
 					static path from_rounded_rect(const rect& r, float rx, float ry);
+					static path from_rounded_box(const rounded_box& b);
 					// the parts filled together, so with even_odd an inner part cuts a hole in an outer one
 					static path from_group(const std::vector<path>& parts, fill_rule rule);
 					path transformed(const matrix& m) const;
@@ -498,14 +507,6 @@ namespace yurba
 			// draws the frame into dst and tells the source the size it was drawn at
 			void draw_video(context& c, video_source& source, const rect& dst);
 
-			// A rectangle with an elliptic radius per corner: top left, top right, bottom right, bottom left. Radii that
-			// overlap are already scaled down.
-			struct rounded_box
-			{
-					rect r;
-					size radii[4];
-			};
-
 			// A CSS box shadow: the shape blurred by a gaussian of sigma, drawn outside the box, or inside it when inset (the
 			// shape is then the hole).
 			struct box_shadow
@@ -541,6 +542,7 @@ namespace yurba
 					virtual bool end_draw() = 0;
 					// nothing draws while it is null
 					virtual void set_target(image* target) = 0;
+					// only for what reads the pixels outside of this interface: reads through it see all that was drawn
 					virtual void flush() = 0;
 					// tags what the context makes; 0 when its device is lost
 					virtual uint64_t generation() const = 0;
@@ -564,8 +566,7 @@ namespace yurba
 					                            const stroke* style = nullptr) = 0;
 					virtual void draw_gradient_mesh(const std::vector<coons_patch>& patches) = 0;
 
-					// false: the backend has no way of its own, the caller draws it
-					virtual bool draw_box_shadow(const box_shadow&) { return false; }
+					virtual void draw_box_shadow(const box_shadow& s) = 0;
 
 					// solid: the color of glyphs that take no other paint (SVG glyphs), its alpha scales color layers
 					virtual void draw_glyphs(point origin, const glyph_run& run, const paint& p, const color& solid) = 0;
@@ -693,6 +694,9 @@ namespace yurba
 					virtual bool software() const = 0;
 					// frees caches unused for unused_ms; any thread
 					virtual void trim(uint32_t unused_ms) = 0;
+
+					// lets go of the pictures kept for later drawings (shadows) and unused for unused_ms; cheap, any thread
+					virtual void drop_unused(uint32_t unused_ms) {}
 
 					// this thread's context, made on first use
 					virtual context& thread_context() = 0;

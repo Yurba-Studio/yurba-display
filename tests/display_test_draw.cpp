@@ -1011,18 +1011,176 @@ namespace
 		}
 	}
 
-	void test_shadows(const char* backend, draw::context& c)
+	void shadows(draw::context& c)
 	{
-		bool drawn = true;
-		const auto scene = [&](draw::context& c)
+		c.clear(draw::color::rgb(0xffffff));
+		c.draw_box_shadow(outer_shadow());
+		c.draw_box_shadow(inset_shadow());
+	}
+
+	// under a clip and transforms that keep the blur round, stretch it and turn it
+	void turned_shadows(draw::context& c)
+	{
+		c.clear(draw::color::rgb(0xffffff));
+		c.push_clip({10, 10, 290, 190});
+
+		c.set_transform(draw::matrix::scale(0.5f, 0.5f) * draw::matrix::translation(4.3f, 2.6f));
+		c.draw_box_shadow(outer_shadow());
+		c.set_transform(draw::matrix::scale(0.8f, 0.5f) * draw::matrix::translation(80, 0));
+		c.draw_box_shadow(outer_shadow());
+		c.set_transform(draw::matrix::rotation(20, {100, 70}) * draw::matrix::scale(0.6f, 0.6f) * draw::matrix::translation(20, 100));
+		c.draw_box_shadow(outer_shadow());
+		c.set_transform(draw::matrix::rotation(20, {245, 70}) * draw::matrix::scale(0.9f, 0.7f) * draw::matrix::translation(10, 70));
+		c.draw_box_shadow(inset_shadow());
+
+		c.set_transform({});
+		c.pop_clip();
+	}
+
+	// the kept picture of a shadow: the same as when it was made, also for another context and after it was dropped
+	void test_kept_shadows()
+	{
+		draw::device& d2d = draw::d2d::backend_device();
+		const std::unique_ptr<draw::context> first = d2d.new_context();
+		const std::unique_ptr<draw::context> second = d2d.new_context();
+		if(!first || !second) return check(false, "draw d2d: context");
+
+		d2d.drop_unused(0);
+		const std::vector<uint8_t> made = render(*first, shadows);
+		check(!made.empty() && made == render(*first, shadows), "draw d2d: a kept shadow is the same");
+		check(made == render(*second, shadows), "draw d2d: a kept shadow of another context is the same");
+
+		d2d.drop_unused(0);
+		check(made == render(*second, shadows), "draw d2d: a shadow made again is the same");
+
+		const auto recorded = [](draw::context& c)
 		{
-			c.clear(draw::color::rgb(0xffffff));
-			drawn = c.draw_box_shadow(outer_shadow()) && drawn;
-			drawn = c.draw_box_shadow(inset_shadow()) && drawn;
+			const std::shared_ptr<draw::image> picture = c.record(shadows);
+			return render(c,
+			              [&](draw::context& to)
+			              {
+							  if(picture) to.draw_image(*picture);
+						  });
+		};
+		check(made == recorded(*first), "draw d2d: shadows in a recording are the same");
+
+		// a software target has a device of its own
+		std::vector<uint32_t> pixels(size_t(k_width) * k_height);
+		check(d2d.paint_pixels(pixels.data(), k_width, k_height, shadows), "draw d2d: shadows on a software target");
+
+		const auto* soft = reinterpret_cast<const uint8_t*>(pixels.data());
+		int worst = 0;
+		for(size_t i = 0; i < made.size(); ++i)
+			worst = std::max(worst, std::abs(int(made[i]) - int(soft[i])));
+		std::printf("  draw d2d shadows, software target vs the GPU: max %d\n", worst);
+		// the round corners are antialiased differently
+		check(worst <= 24, "draw d2d: shadows on a software target match");
+	}
+
+	// bitmaps read right after they are drawn, without a flush(), in every way there is
+	void reads(draw::context& c, const std::function<void(const char*, bool)>& result)
+	{
+		constexpr uint32_t k_size = 64;
+		const draw::rect all = {0, 0, k_size, k_size};
+		const auto color_of = [](uint32_t rgb)
+		{
+			return draw::paint::of(draw::color::rgb(rgb));
 		};
 
-		const std::vector<uint8_t> got = render(c, scene);
-		if(got.empty() || !drawn) return check(false, (std::string("draw ") + backend + " shadows: drawn").c_str());
+		draw::bitmap_options target;
+		target.target = true;
+		draw::bitmap_options read;
+		read.cpu_read = true;
+		const draw::bitmap_ptr frame = c.create_bitmap(k_size, k_size, target);
+		const draw::bitmap_ptr source = c.create_bitmap(k_size, k_size, target);
+		const draw::bitmap_ptr copy = c.create_bitmap(k_size, k_size, target);
+		const draw::bitmap_ptr back = c.create_bitmap(k_size, k_size, read);
+		if(!frame || !source || !copy || !back) return result("bitmaps", false);
+
+		const auto shows = [&](uint32_t rgb)
+		{
+			if(!back->copy_from(nullptr, *frame, nullptr)) return false;
+
+			uint32_t pitch = 0;
+			const uint8_t* p = back->map(pitch);
+			if(!p) return false;
+
+			uint32_t got = 0;
+			std::memcpy(&got, p + (k_size / 2) * pitch + (k_size / 2) * 4, 4);
+			back->unmap();
+			return (got & 0xFFFFFF) == rgb;
+		};
+		const auto fill = [&](draw::bitmap& b, uint32_t rgb)
+		{
+			c.set_target(&b);
+			c.clear(draw::color::rgb(0));
+			c.fill_rect(all, color_of(rgb));
+			c.set_target(frame.get());
+		};
+
+		c.set_target(frame.get());
+		c.begin_draw();
+
+		fill(*source, 0x102030);
+		c.draw_bitmap(*source, all);
+		result("a drawn bitmap drawn", shows(0x102030));
+
+		fill(*source, 0x203040);
+		const draw::effect_ptr fade = c.create_effect(draw::effect::kind::opacity);
+		const draw::effect_ptr outer = c.create_effect(draw::effect::kind::opacity);
+		fade->set_input(0, source.get());
+		outer->set_input(0, fade.get());
+		c.draw_image(*outer);
+		result("through two effects", shows(0x203040));
+
+		// the effect was made before the drawing
+		fill(*source, 0x304050);
+		c.draw_image(*outer);
+		fill(*source, 0xFFFFFF);
+		result("drawn over after it was read by an effect", shows(0x304050));
+
+		fill(*source, 0x405060);
+		copy->copy_from(nullptr, *source, nullptr);
+		c.draw_bitmap(*copy, all);
+		result("copied", shows(0x405060));
+
+		const std::vector<uint32_t> white(k_size * k_size, 0xFFFFFFFF);
+		c.draw_bitmap(*copy, all);
+		copy->write(0, 0, k_size, k_size, white.data(), k_size * 4);
+		result("written over after it was drawn", shows(0x405060));
+
+		c.fill_rect(all, color_of(0x506070));
+		copy->copy_from(nullptr, *frame, nullptr);
+		c.clear(draw::color::rgb(0));
+		c.draw_bitmap(*copy, all);
+		result("the target copied", shows(0x506070));
+
+		fill(*source, 0x607080);
+		const draw::bitmap_ptr drawn = c.create_drawn_bitmap(k_size, k_size, [&](draw::context& to) { to.draw_bitmap(*source, all); });
+		if(drawn) c.draw_bitmap(*drawn, all);
+		result("read by another context", drawn && shows(0x607080));
+
+		fill(*source, 0x708090);
+		draw::paint pattern;
+		pattern.kind = draw::paint::pattern;
+		pattern.pattern_bitmap = source;
+		c.fill_rect(all, pattern);
+		result("as a pattern", shows(0x708090));
+
+		const bool ended = c.end_draw();
+		c.set_target(nullptr);
+		result("ended", ended);
+	}
+
+	void test_reads(const char* backend, draw::context& c)
+	{
+		reads(c, [&](const char* what, bool ok) { check(ok, (std::string("draw ") + backend + " without a flush: " + what).c_str()); });
+	}
+
+	void test_shadows(const char* backend, draw::context& c, double max_mean, int max_worst)
+	{
+		const std::vector<uint8_t> got = render(c, shadows);
+		if(got.empty()) return check(false, (std::string("draw ") + backend + " shadows: drawn").c_str());
 
 		std::vector<float> want(size_t(k_width) * k_height * 3, 1.0f);
 		reference_shadow(outer_shadow(), want);
@@ -1043,7 +1201,7 @@ namespace
 
 		const double mean = sum / (double(k_width) * k_height * 3);
 		std::printf("  draw %s shadows vs a sampled gaussian: mean %.3f, max %d\n", backend, mean, worst);
-		check(mean < 0.1 && worst <= 8, (std::string("draw ") + backend + " shadows match a sampled gaussian").c_str());
+		check(mean < max_mean && worst <= max_worst, (std::string("draw ") + backend + " shadows match a sampled gaussian").c_str());
 	}
 
 	// even-odd or nonzero, by the crossings of a ray to the right
@@ -1329,7 +1487,9 @@ namespace
 		compare(name, *c, "layers", layers, 0.3, 800);
 		compare(name, *c, "effects", effects, 0.2, 0);
 		compare(name, *c, "filter effects", filter_effects, 0.3, 40);
-		test_shadows(name, *c);
+		test_shadows(name, *c, 0.1, 8);
+		test_reads(name, *c);
+		compare(name, *c, "turned shadows", turned_shadows, 0.3, 100);
 		d3d11_bitmaps(*c, name);
 		window_surfaces(api, name);
 	}
@@ -1383,7 +1543,17 @@ void test_draw()
 	compare("cpu", *cpu, "layers", layers, 0.3, 800);
 	compare("cpu", *cpu, "effects", effects, 0.2, 0);
 	compare("cpu", *cpu, "filter effects", filter_effects, 0.3, 40);
-	test_shadows("cpu", *cpu);
+	test_shadows("cpu", *cpu, 0.1, 8);
+	test_reads("cpu", *cpu);
+	compare("cpu", *cpu, "turned shadows", turned_shadows, 0.3, 100);
+
+	// Direct2D antialiases the box's round corners in coarser steps
+	if(const std::unique_ptr<draw::context> d2d = draw::d2d::backend_device().new_context())
+	{
+		test_shadows("d2d", *d2d, 0.15, 24);
+		test_reads("d2d", *d2d);
+	}
+	test_kept_shadows();
 	test_software_mask();
 	test_raster();
 }

@@ -106,7 +106,7 @@ namespace yurba
 
 						void draw_gradient_mesh(const std::vector<coons_patch>& patches) override;
 
-						bool draw_box_shadow(const box_shadow& s) override;
+						void draw_box_shadow(const box_shadow& s) override;
 
 						void draw_glyphs(point origin, const glyph_run& run, const paint& p, const color& solid) override;
 

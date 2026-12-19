@@ -1,8 +1,12 @@
 #include "native.h"
+#include "shadow_cache.h"
+#include "../box_shadow.h"
 #include "../gpu/gpu.h"
 #include "../cpu/cpu.h"
 
 #include <yurba/display/video.h>
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <map>
@@ -135,6 +139,32 @@ namespace yurba
 						return ret;
 					}
 
+					// Direct2D holds back what is drawn until a flush. An effect or a copy reading a bitmap before that would miss
+					// its last drawing, and one overwriting it would change what earlier draws show. So each image knows the batch
+					// (what a context drew between two flushes) that last drew into it and the one that last read it.
+					struct image_use
+					{
+							std::atomic<uint64_t> written{0};
+							std::atomic<uint64_t> read{0};
+							// an effect's
+							std::vector<std::shared_ptr<image_use>> inputs;
+					};
+
+					// flushes the context of this thread that still holds the batch back, if one does
+					void flush_batch(uint64_t batch);
+
+					// each image once, however many ways an effect graph leads to it
+					void collect(image_use& use, std::vector<image_use*>& out)
+					{
+						if(std::find(out.begin(), out.end(), &use) != out.end()) return;
+
+						out.push_back(&use);
+						for(const auto& input : use.inputs)
+						{
+							if(input) collect(*input, out);
+						}
+					}
+
 					class d2d_bitmap : public bitmap
 					{
 						public:
@@ -172,12 +202,15 @@ namespace yurba
 									r = D2D1::RectU(static_cast<UINT32>(source->left), static_cast<UINT32>(source->top),
 									                static_cast<UINT32>(source->right), static_cast<UINT32>(source->bottom));
 
+								if(const auto* source_bitmap = dynamic_cast<d2d_bitmap*>(&from)) flush_batch(source_bitmap->m_use->written);
+								before_overwrite();
 								return SUCCEEDED(m_bitmap->CopyFromBitmap(at ? &p : nullptr, native(from), source ? &r : nullptr));
 							}
 
 							bool write(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* pixels, uint32_t pitch) override
 							{
 								const D2D1_RECT_U r = D2D1::RectU(x, y, x + width, y + height);
+								before_overwrite();
 								return SUCCEEDED(m_bitmap->CopyFromMemory(&r, pixels, pitch));
 							}
 
@@ -194,11 +227,23 @@ namespace yurba
 
 							ID2D1Bitmap1* get() const { return m_bitmap.Get(); }
 
+							const std::shared_ptr<image_use>& use() const { return m_use; }
+
 						private:
+							void before_overwrite()
+							{
+								flush_batch(m_use->read);
+								flush_batch(m_use->written);
+							}
+
 							ComPtr<ID2D1Bitmap1> m_bitmap;
+							std::shared_ptr<image_use> m_use = std::make_shared<image_use>();
 							uint32_t m_width = 0;
 							uint32_t m_height = 0;
 					};
+
+					// null for a recording
+					std::shared_ptr<image_use> use_of(image& i);
 
 					class d2d_effect : public effect
 					{
@@ -209,6 +254,12 @@ namespace yurba
 							{
 								if(index >= m_effect->GetInputCount()) m_effect->SetInputCount(index + 1);
 								m_effect->SetInput(index, input ? native(*input) : nullptr);
+
+								if(index >= m_use->inputs.size()) m_use->inputs.resize(index + 1);
+								m_use->inputs[index] = input ? use_of(*input) : nullptr;
+
+								// now rather than when the effect is drawn: by then clips may be pushed, and a flush under them costs more
+								if(m_use->inputs[index]) flush_batch(m_use->inputs[index]->written);
 							}
 
 							void set_blur(float standard_deviation) override
@@ -310,11 +361,21 @@ namespace yurba
 
 							ID2D1Effect* get() const { return m_effect.Get(); }
 
+							const std::shared_ptr<image_use>& use() const { return m_use; }
+
 							kind m_kind = kind::opacity;
 
 						private:
 							ComPtr<ID2D1Effect> m_effect;
+							std::shared_ptr<image_use> m_use = std::make_shared<image_use>();
 					};
+
+					std::shared_ptr<image_use> use_of(image& i)
+					{
+						if(auto* b = dynamic_cast<d2d_bitmap*>(&i)) return b->use();
+						if(auto* e = dynamic_cast<d2d_effect*>(&i)) return e->use();
+						return nullptr;
+					}
 
 					// Stop collections cost more to make than to draw; a context keeps them by their stops.
 					std::string stops_key(const std::vector<gradient_stop>& stops, extend spread)
@@ -335,6 +396,11 @@ namespace yurba
 							ComPtr<ID2D1CommandList> m_list;
 					};
 
+					class d2d_context;
+
+					// the contexts between begin_draw() and end_draw() on this thread
+					thread_local std::vector<d2d_context*> t_drawing;
+
 					class d2d_context : public context
 					{
 						public:
@@ -342,11 +408,18 @@ namespace yurba
 							{
 							}
 
-							void begin_draw() override { m_dc->BeginDraw(); }
+							~d2d_context() override { stopped(); }
+
+							void begin_draw() override
+							{
+								m_dc->BeginDraw();
+								started();
+							}
 
 							bool end_draw() override
 							{
 								const HRESULT hr = m_dc->EndDraw();
+								stopped();
 								if(hr == D2DERR_RECREATE_TARGET)
 								{
 									shared::get().device_lost(m_generation);
@@ -355,9 +428,65 @@ namespace yurba
 								return SUCCEEDED(hr);
 							}
 
-							void set_target(image* target) override { m_dc->SetTarget(target ? native(*target) : nullptr); }
+							void set_target(image* target) override
+							{
+								m_target = target ? use_of(*target) : nullptr;
+								if(m_target) flush_batch(m_target->read);
 
-							void flush() override { m_dc->Flush(); }
+								m_dc->SetTarget(target ? native(*target) : nullptr);
+								if(m_target) m_target->written = m_batch;
+							}
+
+							void flush() override
+							{
+								m_dc->Flush();
+								next_batch();
+							}
+
+							uint64_t batch() const { return m_batch; }
+
+							// after BeginDraw and EndDraw, whoever called them
+							void started()
+							{
+								next_batch();
+								if(!m_drawing) t_drawing.push_back(this);
+								m_drawing = true;
+							}
+
+							void stopped()
+							{
+								// a context outliving its thread must not touch the thread's list
+								if(m_drawing) std::erase(t_drawing, this);
+								m_drawing = false;
+							}
+
+							// a target set on the device context itself
+							void target_is(const std::shared_ptr<d2d_bitmap>& target)
+							{
+								m_target = target ? target->use() : nullptr;
+								if(m_target) m_target->written = m_batch;
+							}
+
+							// before img is drawn. This context draws its own bitmaps in order; only effects read ahead.
+							void reading(image& img)
+							{
+								const std::shared_ptr<image_use> use = use_of(img);
+								if(!use) return;
+
+								if(use->inputs.empty())
+								{
+									if(use->written != m_batch) flush_batch(use->written);
+									use->read = m_batch;
+									return;
+								}
+
+								std::vector<image_use*> all;
+								collect(*use, all);
+								for(const image_use* u : all)
+									flush_batch(u->written);
+								for(image_use* u : all)
+									u->read = m_batch;
+							}
 
 							uint64_t generation() const override { return m_generation; }
 
@@ -436,6 +565,18 @@ namespace yurba
 							{
 								if(ID2D1Brush* b = brush_of(p))
 									m_dc->DrawLine(to_d2d(from), to_d2d(to), b, width, style ? stroke_style(*style).Get() : nullptr);
+							}
+
+							void draw_box_shadow(const box_shadow& s) override
+							{
+								if(s.c.a <= 0) return;
+
+								const rect visible = visible_area();
+								const auto idle = [this]() -> context*
+								{
+									return m_inner || make_inner() ? m_inner.get() : nullptr;
+								};
+								if(!draw_kept_shadow(*this, s, visible, idle)) draw_shadow_effect(*this, s, visible);
 							}
 
 							void draw_gradient_mesh(const std::vector<coons_patch>& patches) override
@@ -545,6 +686,7 @@ namespace yurba
 								D2D1_RECT_F s = {};
 								if(source) s = to_d2d(*source);
 
+								reading(b);
 								m_dc->DrawBitmap(native(b), &d, opacity, static_cast<D2D1_INTERPOLATION_MODE>(filter),
 								                 source ? &s : nullptr, nullptr);
 							}
@@ -558,6 +700,7 @@ namespace yurba
 								D2D1_RECT_F s = {};
 								if(source) s = to_d2d(*source);
 
+								reading(img);
 								m_dc->DrawImage(native(img), offset ? &o : nullptr, source ? &s : nullptr,
 								                static_cast<D2D1_INTERPOLATION_MODE>(filter), static_cast<D2D1_COMPOSITE_MODE>(mode));
 							}
@@ -566,9 +709,14 @@ namespace yurba
 							{
 								m_dc->PushAxisAlignedClip(to_d2d(r),
 								                          aliased ? D2D1_ANTIALIAS_MODE_ALIASED : D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+								add_clip(r);
 							}
 
-							void pop_clip() override { m_dc->PopAxisAlignedClip(); }
+							void pop_clip() override
+							{
+								m_dc->PopAxisAlignedClip();
+								drop_clip();
+							}
 
 							void push_layer(const layer& l) override
 							{
@@ -581,9 +729,14 @@ namespace yurba
 									to_d2d(l.mask_transform), l.opacity, opacity_brush.Get(),
 									l.from_background ? D2D1_LAYER_OPTIONS1_INITIALIZE_FROM_BACKGROUND : D2D1_LAYER_OPTIONS1_NONE);
 								m_dc->PushLayer(params, nullptr);
+								add_clip(l.content);
 							}
 
-							void pop_layer() override { m_dc->PopLayer(); }
+							void pop_layer() override
+							{
+								m_dc->PopLayer();
+								drop_clip();
+							}
 
 							bitmap_ptr create_bitmap(uint32_t width, uint32_t height, const bitmap_options& o, const void* pixels,
 							                         uint32_t pitch) override
@@ -687,8 +840,10 @@ namespace yurba
 								m_dc->SetTarget(list.Get());
 								m_dc->BeginDraw();
 								m_dc->SetTransform(D2D1::Matrix3x2F::Identity());
+								started();
 								draw(*this);
 								const HRESULT hr = m_dc->EndDraw();
+								stopped();
 
 								m_dc->SetTarget(before.Get());
 								m_dc->SetTransform(transform);
@@ -740,6 +895,45 @@ namespace yurba
 						private:
 							ComPtr<ID2D1DeviceContext5> m_dc;
 							uint64_t m_generation = 0;
+							uint64_t m_batch = 0;
+							bool m_drawing = false;
+							std::shared_ptr<image_use> m_target;
+							// bounds of the clips and layers pushed, each within the one before, in the target's pixels
+							std::vector<rect> m_clips;
+
+							// what is drawn from now on belongs to it
+							void next_batch()
+							{
+								static std::atomic<uint64_t> last{0};
+								m_batch = ++last;
+								if(m_target) m_target->written = m_batch;
+							}
+
+							void add_clip(const rect& r)
+							{
+								rect now = m_clips.empty() ? rect::infinite() : m_clips.back();
+								if(r.left > rect::infinite().left) now = intersect(now, transform().bounds(r));
+								m_clips.push_back(now);
+							}
+
+							void drop_clip()
+							{
+								if(!m_clips.empty()) m_clips.pop_back();
+							}
+
+							// the part of the target that shows; no larger than the clips when the target has no size (a recording)
+							rect visible_area() const
+							{
+								const rect clip = m_clips.empty() ? rect::infinite() : m_clips.back();
+
+								ComPtr<ID2D1Image> target;
+								ComPtr<ID2D1Bitmap> bitmap;
+								m_dc->GetTarget(&target);
+								if(!target || FAILED(target.As(&bitmap))) return clip;
+
+								const D2D1_SIZE_U s = bitmap->GetPixelSize();
+								return intersect(clip, {0, 0, static_cast<float>(s.width), static_cast<float>(s.height)});
+							}
 
 							bool make_inner()
 							{
@@ -760,6 +954,14 @@ namespace yurba
 							ComPtr<ID2D1Brush> m_last;
 							std::map<std::string, ComPtr<ID2D1GradientStopCollection>> m_stops;
 					};
+
+					void flush_batch(uint64_t batch)
+					{
+						for(d2d_context* c : t_drawing)
+						{
+							if(c->batch() == batch) return c->flush();
+						}
+					}
 
 					// A context for a device context someone else owns.
 					class borrowed_context : public d2d_context
@@ -798,9 +1000,27 @@ namespace yurba
 
 							uint32_t height() const override { return m_surface.height(); }
 
-							context* begin_draw() override { return context_of(m_surface.begin_draw()); }
+							context* begin_draw() override
+							{
+								context* c = context_of(m_surface.begin_draw());
+								if(!c) return nullptr;
 
-							bool end_draw() override { return m_surface.end_draw(); }
+								m_context->started();
+								frame();
+								m_context->target_is(m_frame);
+								return c;
+							}
+
+							bool end_draw() override
+							{
+								const bool ok = m_surface.end_draw();
+								if(m_context)
+								{
+									m_context->target_is(nullptr);
+									m_context->stopped();
+								}
+								return ok;
+							}
 
 							bool scroll(int dx, int dy) override { return m_surface.scroll(dx, dy); }
 
@@ -887,7 +1107,13 @@ namespace yurba
 
 							bool software() const override { return shared::get().is_warp(); }
 
-							void trim(uint32_t unused_ms) override { shared::get().trim(unused_ms); }
+							void trim(uint32_t unused_ms) override
+							{
+								drop_unused(unused_ms);
+								shared::get().trim(unused_ms);
+							}
+
+							void drop_unused(uint32_t unused_ms) override { trim_shadows(unused_ms); }
 
 							uint64_t adapter_luid() override { return shared::get().adapter_luid(); }
 
@@ -922,6 +1148,7 @@ namespace yurba
 								                                  [&](ID2D1DeviceContext5* dc)
 								                                  {
 																	  d2d_context c(dc, 0);
+																	  c.started();
 																	  draw(c);
 																  });
 							}
@@ -1031,6 +1258,7 @@ namespace yurba
 					case paint::pattern:
 					{
 						ComPtr<ID2D1BitmapBrush1> b;
+						if(p.pattern_bitmap) dc.reading(*p.pattern_bitmap);
 						if(p.pattern_bitmap)
 							d->CreateBitmapBrush(native(*p.pattern_bitmap),
 							                     D2D1::BitmapBrushProperties1(static_cast<D2D1_EXTEND_MODE>(p.extend_x),

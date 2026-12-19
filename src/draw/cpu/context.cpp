@@ -1,4 +1,5 @@
 #include "cpu.h"
+#include "../box_shadow.h"
 #include "../mesh.h"
 #include "../gpu/atlas.h"
 
@@ -169,7 +170,7 @@ namespace yurba
 
 							void draw_gradient_mesh(const std::vector<coons_patch>& patches) override;
 
-							bool draw_box_shadow(const box_shadow& s) override;
+							void draw_box_shadow(const box_shadow& s) override;
 
 							void draw_glyphs(point origin, const glyph_run& run, const paint& p, const color& solid) override;
 
@@ -749,10 +750,10 @@ namespace yurba
 						if(glyph_coverage(run, origin, m, m_text_antialias, g)) draw_mask(g, 0, 0, sh);
 					}
 
-					bool cpu_context::draw_box_shadow(const box_shadow& s)
+					void cpu_context::draw_box_shadow(const box_shadow& s)
 					{
 						pixmap* t = target();
-						if(!t) return true;
+						if(!t || s.c.a <= 0) return;
 
 						// the blur is worked out in the shadow's own space, so that space must not stretch it
 						const matrix& m = m_transform;
@@ -760,12 +761,10 @@ namespace yurba
 						const float sy = std::hypot(m.m21, m.m22);
 						const bool uniform =
 							sx > 0 && std::abs(sx - sy) <= 1e-3f * sx && std::abs(m.m11 * m.m21 + m.m12 * m.m22) <= 1e-3f * sx * sy;
-						if(!uniform) return false;
-
-						if(s.c.a <= 0) return true;
+						if(!uniform) return draw_shadow_effect(*this, s, raster::to_rect(clip_area()));
 
 						matrix to_local = m;
-						if(!to_local.invert()) return true;
+						if(!to_local.invert()) return;
 
 						const rect& shape = s.shape.r;
 						const float margin = 3 * s.sigma + 1;
@@ -797,8 +796,6 @@ namespace yurba
 								if(cover > 0) blend_row(t->row(y) + x, 1, &col, &cover, m_blend);
 							}
 						}
-
-						return true;
 					}
 
 					void cpu_context::draw_gradient_mesh(const std::vector<coons_patch>& patches)

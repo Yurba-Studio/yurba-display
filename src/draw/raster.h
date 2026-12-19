@@ -73,6 +73,14 @@ namespace yurba
 					return a.right <= a.left || a.bottom <= a.top;
 				}
 
+				inline rect to_rect(const area& a)
+				{
+					if(is_empty(a)) return {};
+
+					return {static_cast<float>(a.left), static_cast<float>(a.top), static_cast<float>(a.right),
+					        static_cast<float>(a.bottom)};
+				}
+
 				inline area intersect(const area& a, const area& b)
 				{
 					return {std::max(a.left, b.left), std::max(a.top, b.top), std::min(a.right, b.right), std::min(a.bottom, b.bottom)};

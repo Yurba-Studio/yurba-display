@@ -14,14 +14,6 @@ namespace yurba
 			{
 				namespace
 				{
-					rect to_rect(const raster::area& a)
-					{
-						if(is_empty(a)) return {};
-
-						return {static_cast<float>(a.left), static_cast<float>(a.top), static_cast<float>(a.right),
-						        static_cast<float>(a.bottom)};
-					}
-
 					// the whole pixels the lines reach
 					raster::area bounds_of(const std::vector<raster::line>& lines)
 					{
@@ -97,7 +89,7 @@ namespace yurba
 					if(!back.invert()) return;
 
 					// the layer's pixels as a shape in that space
-					const rect r = to_rect(e.area);
+					const rect r = raster::to_rect(e.area);
 					const point corners[4] = {back.apply({r.left, r.top}), back.apply({r.right, r.top}), back.apply({r.right, r.bottom}),
 					                          back.apply({r.left, r.bottom})};
 					path shape;
@@ -167,7 +159,7 @@ namespace yurba
 					e.parent = m_target;
 					m_target = e.texture;
 
-					const rect r = to_rect(area);
+					const rect r = raster::to_rect(area);
 					clip own;
 					own.area = r;
 					own.target = m_target.get();
@@ -201,7 +193,7 @@ namespace yurba
 
 					if(!e.masked)
 					{
-						instance& i = texture_quad(e.texture.get(), to_rect(area), false);
+						instance& i = texture_quad(e.texture.get(), raster::to_rect(area), false);
 						i.color[3] = e.opacity;
 						return;
 					}

@@ -54,12 +54,13 @@ Draws into a bitmap; one thread uses a context at a time.
 | Member | What it does |
 | --- | --- |
 | `begin_draw()`, `end_draw()` | `end_draw` is false when the device was lost: what was drawn since `begin_draw` is gone. |
-| `set_target(image*)`, `flush()` | Nothing is drawn while the target is null. |
+| `set_target(image*)` | Nothing is drawn while the target is null. |
+| `flush()` | Submits what is drawn so far, for a reader outside this interface such as a shared texture. Effects, copies and other contexts of the thread see everything drawn without it. |
 | `generation()` | Tags what the context makes; 0 while its device is lost. |
 | `set_transform`, `transform`, `set_primitive_blend`, `set_text_antialias` | |
 | `clear`, `fill_rect`, `stroke_rect`, `fill_rounded_rect`, `stroke_rounded_rect`, `fill_ellipse`, `stroke_ellipse`, `draw_line`, `fill_path`, `stroke_path` | |
 | `draw_gradient_mesh(patches)` | Coons patches with a colour at each corner. |
-| `draw_box_shadow(shadow)` | A CSS box shadow: a `rounded_box` (rectangle and four corner radii) blurred by `sigma`, outside another `rounded_box` (inside it when `inset`). False when the backend has no way of its own and the caller draws it. |
+| `draw_box_shadow(shadow)` | A CSS box shadow: a `rounded_box` (rectangle and four corner radii) blurred by `sigma`, outside another `rounded_box` (inside it when `inset`). |
 | `draw_glyphs(origin, run, paint, solid)` | Shaped glyphs of one DirectWrite face; `solid` colours the glyphs that take no other paint and its alpha scales colour layers. |
 | `draw_text_layout(origin, layout, paint)` | An `IDWriteTextLayout`. |
 | `draw_bitmap`, `draw_image` | A bitmap into a rectangle; an image at an offset with a composite mode. |
@@ -88,6 +89,7 @@ generation made must not be used.
 | `generation()`, `lost(generation)` | `lost` after `end_draw` was false or a swap chain was lost. |
 | `max_bitmap_size()`, `software()` | `software`: no GPU, drawing on WARP. |
 | `trim(unused_ms)` | Frees caches unused for that long; any thread. |
+| `drop_unused(unused_ms)` | Lets go of the shadows kept and unused for that long; cheap, for a timer; any thread. |
 | `thread_context()`, `new_context()` | The calling thread's context, made on first use; a new one. |
 | `paint_pixels(pixels, width, height, draw)` | Draws into premultiplied BGRA pixels without the GPU. |
 | `create_window_surface(hwnd)` | A window's frame through a flip-model swap chain. |

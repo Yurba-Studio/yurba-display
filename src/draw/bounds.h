@@ -86,12 +86,11 @@ namespace yurba
 								add({v.x, v.y, v.x, v.y}, 1);
 					}
 
-					bool draw_box_shadow(const box_shadow& s) override
+					void draw_box_shadow(const box_shadow& s) override
 					{
 						const float margin = 3 * s.sigma + 1;
 						const rect& r = s.inset ? s.box.r : s.shape.r;
 						add({r.left - margin, r.top - margin, r.right + margin, r.bottom + margin}, 0);
-						return true;
 					}
 
 					void draw_glyphs(point origin, const glyph_run& run, const paint&, const color&) override

@@ -1,4 +1,5 @@
 #include "context.h"
+#include "../box_shadow.h"
 #include "../mesh.h"
 
 #include <algorithm>
@@ -36,23 +37,27 @@ namespace yurba
 						refused("stroke_ellipse");
 				}
 
-				bool gpu_context::draw_box_shadow(const box_shadow& s)
+				void gpu_context::draw_box_shadow(const box_shadow& s)
 				{
+					if(!usable() || s.c.a <= 0) return;
+
 					// the blur is worked out in the shadow's own space, so that space must not stretch it
 					const matrix& m = m_transform;
 					const float sx = std::hypot(m.m11, m.m12);
 					const float sy = std::hypot(m.m21, m.m22);
 					const bool uniform =
 						sx > 0 && std::abs(sx - sy) <= 1e-3f * sx && std::abs(m.m11 * m.m21 + m.m12 * m.m22) <= 1e-3f * sx * sy;
-					if(!usable() || !uniform) return false;
-
-					if(s.c.a <= 0) return true;
+					if(!uniform)
+					{
+						const raster::area a = clip_area();
+						return draw_shadow_effect(*this, s, raster::to_rect(a));
+					}
 
 					const rect& shape = s.shape.r;
 					const float margin = 3 * s.sigma + 1;
 					const rect outside = {shape.left - margin, shape.top - margin, shape.right + margin, shape.bottom + margin};
 					const rect area = s.inset ? s.box.r : outside;
-					if(area.right <= area.left || area.bottom <= area.top) return true;
+					if(area.empty()) return;
 
 					instance& i = add(nullptr, false, false);
 					set_rect(i, area);
@@ -77,7 +82,6 @@ namespace yurba
 
 					put(s.shape, i.p0, i.pm, i.pt);
 					put(s.box, i.box, i.box_rx, i.box_ry);
-					return true;
 				}
 
 				bool gpu_context::paint_ok(const paint& p)

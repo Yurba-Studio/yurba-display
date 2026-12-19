@@ -23,9 +23,9 @@ src/vulkan/              loader (vulkan-1.dll and the function table), device, s
 src/draw/                types and path: the API's own types; raster: paths flattened into lines; coverage: the lines
                          filled into strips; glyphs: glyph masks, colour layers and text layout runs from
                          DirectWrite; mesh.h: Coons patch cells; bounds.h: the context that finds where a recording
-                         reaches
+                         reaches; box_shadow: the outlines of a shadow and the way to draw it with an effect
 src/draw/d2d/            the backend on Direct2D: shared (the process's device and factories), draw (the draw types),
-                         video (frames as textures), window_surface
+                         shadow_cache, video (frames as textures), window_surface
 src/draw/gpu/            the backend that batches shapes for display::gpu: backend (a device and its shaders), texture
                          (textures, those of Direct3D 11 among them), bitmap, context and shapes (the batch), plan
                          (what of it is drawn and how), text, layers, effects, device, window_surface, atlas (glyphs);
@@ -137,6 +137,16 @@ is tagged with the generation it was made in, and resources of an older one are 
 A video frame is a texture of its source; whoever draws it makes a Direct2D bitmap from it once and hands it back
 (`keep_view`), so a frame costs no new bitmap while the texture stays the same.
 
+Direct2D holds back what is drawn until a flush, and an effect or a copy that reads a bitmap earlier misses its last
+drawing. Every bitmap therefore knows the batch (what a context drew between two flushes) that last drew into it and the
+one that last read it. The context flushes only when an effect's input, a copy's source or another context's bitmap is
+still held back, or when a bitmap would be overwritten while earlier draws of it are.
+
+A box shadow is the shadow effect of its shape, drawn once into a bitmap that every context of the device draws from
+(`shadow_cache`). It is kept by the shadow, the scale and the position within a pixel (in eighths) while something draws
+it: 3 seconds without use, 8M pixels in all and 2M in one. Larger shadows, turned and mirrored ones and those on a
+software target are drawn by the effect each time.
+
 `window_surface` keeps the picture in a frame bitmap of its own, so the program redraws only what changed in it;
 `present()` copies the whole frame into the swap chain's buffer, since flip-model buffers keep nothing. The swap chain
 is larger than the window by a margin and not stretched, so it is resized only when the window outgrows the margin and
@@ -152,6 +162,7 @@ the window. The buffers stop at the size of the window's monitor (`fit_swap_size
 | `YURBA_DRAW=gpu`, `dx12`, `vulkan` | Drawing through `display::gpu` on Direct3D 11, Direct3D 12 or Vulkan (below) |
 | `YURBA_DRAW=cpu` | Drawing in software (below) |
 | `YURBA_DRAW_LOG=1` | At exit, how many calls the gpu device couldn't draw, by call and reason, and how many pixels it drew and skipped; messages of the Direct3D 12 debug layer and Vulkan's validation layer as they come |
+| `YURBA_DRAW_SHADOW_CACHE=0` | Direct2D draws each box shadow anew |
 | `YURBA_DISPLAY_D2D_DEBUG` | Direct2D debug layer messages (debug builds) |
 | `YURBA_DISPLAY_D2D_LOG=<file>` | Swap-chain failures |
 | `YURBA_DISPLAY_SWAP_MARGIN=<px>` | Extra swap-chain size while a window grows (default 160, at most 1000) |
@@ -191,7 +202,8 @@ their coverage into an 8-bit strip texture read by the shader. Direct2D quantize
 strips differ from it by up to that much along edges.
 
 A box shadow is drawn in one quad: across, the coverage of a blurred edge is the error function; in the rows of the
-rounded corners, twelve samples of the gaussian sum the blurred rows.
+rounded corners, twelve samples of the gaussian sum the blurred rows. Under a transform that stretches the blur it is the shadow effect,
+as on Direct2D (`src/draw/box_shadow`).
 
 The pixel shader takes coverage from the shape: exact per axis for rectangles, from a signed distance and its screen
 derivative for curves, multiplied by the clip's. Gradient stops live in a float texture, 64 to a row, a gradient in as

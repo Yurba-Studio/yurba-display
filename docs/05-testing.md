@@ -83,8 +83,11 @@ It checks:
 - drawing on a program's Direct3D 12 and Vulkan device: a thread draws 200 pictures while the program samples them in its
   own frames, each whole and in order; a video frame; bitmaps of an earlier device refused; the program's device
   destroyed first; back on its own device;
-- box shadows of both devices against a gaussian sampled over each pixel, outside and inset, round and elliptic
-  corners;
+- a bitmap read right after it is drawn, without a `flush()`: drawn, through effects, copied, written over, as a
+  pattern and by another context;
+- box shadows of every device against a gaussian sampled over each pixel, outside and inset, round and elliptic
+  corners; scaled, stretched and turned ones against Direct2D's; Direct2D's kept shadows against new ones, on another
+  context, in a recording and on a software target;
 - the rasterizer against coverage sampled 16×16 per pixel: a box, a triangle, a clipped shape, a star with each fill
   rule.
 

@@ -38,6 +38,47 @@ namespace yurba
 				return p;
 			}
 
+			path path::from_rounded_box(const rounded_box& b)
+			{
+				const rect& r = b.r;
+				const auto& [tl, tr, br, bl] = b.radii;
+				if(tl.width <= 0 && tr.width <= 0 && br.width <= 0 && bl.width <= 0) return from_rect(r);
+
+				figure f;
+				const auto line = [&](float x, float y)
+				{
+					segment s;
+					s.p[0] = {x, y};
+					f.segments.push_back(s);
+				};
+				const auto arc = [&](float x, float y, size radii)
+				{
+					if(radii.width <= 0) return;
+
+					segment s;
+					s.kind = segment::arc;
+					s.p[0] = {x, y};
+					s.radii = radii;
+					f.segments.push_back(s);
+				};
+
+				f.start = {r.left + tl.width, r.top};
+				line(r.right - tr.width, r.top);
+				arc(r.right, r.top + tr.height, tr);
+				line(r.right, r.bottom - br.height);
+				arc(r.right - br.width, r.bottom, br);
+				line(r.left + bl.width, r.bottom);
+				arc(r.left, r.bottom - bl.height, bl);
+				line(r.left, r.top + tl.height);
+				arc(r.left + tl.width, r.top, tl);
+				f.closed = true;
+
+				path p;
+				p.m->rule = fill_rule::even_odd;
+				p.m->figures = {f};
+				return p;
+			}
+
 			path path::from_group(const std::vector<path>& parts, fill_rule rule)
 			{
 				path p;
