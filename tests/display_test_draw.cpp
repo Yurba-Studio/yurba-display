@@ -1333,6 +1333,31 @@ namespace
 		d3d11_bitmaps(*c, name);
 		window_surfaces(api, name);
 	}
+
+	// a mask's alpha times each channel, in fours and one at a time
+	void test_software_mask()
+	{
+		constexpr uint32_t k_size = 7;
+		constexpr uint32_t k_source = 0xFFFF8040;
+		const std::vector<uint32_t> source(k_size * k_size, k_source);
+		std::vector<uint32_t> mask(k_size * k_size, 0xFFFFFFFF);
+		mask[1] = 0x80808080;
+		mask[5] = 0;
+
+		std::vector<uint32_t> pixels(k_size * k_size, 0);
+		const auto paint = [&](draw::context& c)
+		{
+			draw::effect_ptr masked = c.create_effect(draw::effect::kind::alpha_mask);
+			const draw::bitmap_ptr from = c.create_bitmap(k_size, k_size, {}, source.data());
+			const draw::bitmap_ptr by = c.create_bitmap(k_size, k_size, {}, mask.data());
+			masked->set_input(0, from.get());
+			masked->set_input(1, by.get());
+			c.draw_image(*masked, nullptr, nullptr, draw::interpolation::nearest, draw::composite::source_over);
+		};
+		check(draw::device::software_device().paint_pixels(pixels.data(), k_size, k_size, paint), "draw cpu mask: drawn");
+		check(pixels[0] == k_source && pixels[6] == k_source && pixels.back() == k_source, "draw cpu mask: opaque stays");
+		check(pixels[1] == 0x80804020 && pixels[5] == 0, "draw cpu mask: half and none");
+	}
 } // namespace
 
 void test_draw()
@@ -1359,5 +1384,6 @@ void test_draw()
 	compare("cpu", *cpu, "effects", effects, 0.2, 0);
 	compare("cpu", *cpu, "filter effects", filter_effects, 0.3, 40);
 	test_shadows("cpu", *cpu);
+	test_software_mask();
 	test_raster();
 }

@@ -46,22 +46,20 @@ namespace yurba
 						const int first = static_cast<int>(std::ceil(at - 0.5f - 2 * a.stretch));
 						const int last = static_cast<int>(std::floor(at - 0.5f + 2 * a.stretch));
 
-						rgba sum;
+						__m128 sum = _mm_setzero_ps();
 						float weights = 0;
 						for(int k = first; k <= last; ++k)
 						{
 							const float w = catmull_rom((k + 0.5f - at) / a.stretch);
-							const rgba c = texel(std::clamp(k, lo, hi - 1));
-							sum.r += w * c.r;
-							sum.g += w * c.g;
-							sum.b += w * c.b;
-							sum.a += w * c.a;
+							sum = _mm_add_ps(sum, _mm_mul_ps(texel(std::clamp(k, lo, hi - 1)), _mm_set1_ps(w)));
 							weights += w;
 						}
 
 						if(weights == 0) return {};
 
-						return {sum.r / weights, sum.g / weights, sum.b / weights, sum.a / weights};
+						rgba out;
+						_mm_storeu_ps(&out.r, _mm_div_ps(sum, _mm_set1_ps(weights)));
+						return out;
 					}
 				} // namespace
 
@@ -104,7 +102,7 @@ namespace yurba
 						{
 							const auto texel = [&](int k)
 							{
-								return across[size_t(k - top) * w + c];
+								return _mm_loadu_ps(&across[size_t(k - top) * w + c].r);
 							};
 							rgba v = filtered(y, area.top + r + 0.5f, in.top, in.bottom, texel);
 

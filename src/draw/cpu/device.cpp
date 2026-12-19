@@ -105,7 +105,7 @@ namespace yurba
 									if(!m_shown || m_shown->width() != m_frame->width() || m_shown->height() != m_frame->height())
 										m_shown = std::make_shared<pixmap>(m_frame->width(), m_frame->height(), alpha::premultiplied);
 
-									*m_shown = *m_frame;
+									m_shown->copy_pixels(*m_frame);
 									m_context->set_target(m_shown.get());
 									m_context->begin_draw();
 									m_overlay(*m_context, m_frame);
@@ -244,17 +244,13 @@ namespace yurba
 							{
 								if(!pixels || width <= 0 || height <= 0) return false;
 
-								pixmap px(width, height, alpha::premultiplied);
-								px.write(0, 0, width, height, pixels, width * 4);
-
+								pixmap px(pixels, width, height);
 								std::unique_ptr<context> c = cpu::new_context();
 								c->set_target(&px);
 								c->begin_draw();
 								draw(*c);
 								c->end_draw();
 								c->set_target(nullptr);
-
-								std::memcpy(pixels, px.row(0), size_t(width) * height * 4);
 								return true;
 							}
 
@@ -273,6 +269,11 @@ namespace yurba
 					return d;
 				}
 			} // namespace cpu
+
+			device& device::software_device()
+			{
+				return cpu::backend_device();
+			}
 		} // namespace draw
 	} // namespace display
 } // namespace yurba

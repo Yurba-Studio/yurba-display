@@ -20,9 +20,10 @@ src/d3d11/               device, surface
 src/image/               image: reading and writing pictures through WIC
 src/d3d12/               device, surface
 src/vulkan/              loader (vulkan-1.dll and the function table), device, surface; internal.h is what they share
-src/draw/                types and path: the API's own types; raster: paths flattened and rasterized into strips;
-                         glyphs: glyph masks, colour layers and text layout runs from DirectWrite; mesh.h: Coons
-                         patch cells; bounds.h: the context that finds where a recording reaches
+src/draw/                types and path: the API's own types; raster: paths flattened into lines; coverage: the lines
+                         filled into strips; glyphs: glyph masks, colour layers and text layout runs from
+                         DirectWrite; mesh.h: Coons patch cells; bounds.h: the context that finds where a recording
+                         reaches
 src/draw/d2d/            the backend on Direct2D: shared (the process's device and factories), draw (the draw types),
                          video (frames as textures), window_surface
 src/draw/gpu/            the backend that batches shapes for display::gpu: backend (a device and its shaders), texture
@@ -30,8 +31,9 @@ src/draw/gpu/            the backend that batches shapes for display::gpu: backe
                          (what of it is drawn and how), text, layers, effects, device, window_surface, atlas (glyphs);
                          quad.hlsl, plain.hlsl and filter.hlsl (built by fxc into bytecode headers), spirv/ (the same
                          for Vulkan, made by tools/spirv)
-src/draw/cpu/            the software backend: pixmap (pixels, paints, blending), context, text, resample (cubic images),
-                         effects, record, device
+src/draw/cpu/            the software backend: pixmap (pixels), shader (paints), blend, context, shadow, text, resample
+                         (cubic images), effects (the graph), filters and blur (what each effect does), simd (pixels
+                         as SSE2 vectors), record, device
 src/gpu/                 common: what all backends share; d3d11/, d3d12/, vulkan/: device and commands of each
                          (vulkan/reflect: reading SPIR-V bindings)
 ```
@@ -181,8 +183,9 @@ Glyphs, the strip texture, spare layer and effect textures (those used in the la
 the device and serve every context.
 
 Paths, dashed, joined and capped strokes (outlined by Direct2D's `Widen`) and hairlines go through the rasterizer in
-`src/draw/raster`: curves are flattened to 0.1 device pixel (Wang's formula for cubics, SVG's arc conversion), each
-line adds signed area to the cells it crosses at four sub-rows per pixel, and the fill rule applies per sub-row. Rows of
+`src/draw/raster` and `src/draw/coverage`: curves are flattened to 0.1 device pixel (Wang's formula for cubics, SVG's arc conversion), each
+line adds signed area to the cells it crosses at four sub-rows per pixel, and the fill rule applies per sub-row. A band of four rows is
+summed at once, only where lines cross it. Rows of
 four pixels become strips: 4×4 tiles that are wholly inside become spans drawn with full coverage, and the rest copy
 their coverage into an 8-bit strip texture read by the shader. Direct2D quantizes edge coverage to sixteenths, so the
 strips differ from it by up to that much along edges.
@@ -252,12 +255,15 @@ Vulkan the buffers are the window's size and the frame is copied into them. GDI 
 ## Drawing in software
 
 The cpu device draws into `pixmap`s of premultiplied BGRA memory with the same rasterizer as the gpu device. Clips are
-rectangles of whole device pixels; a clip under a rotation or a layer is an offscreen pixmap blended back with its
-mask and opacity. Glyphs are masks from DirectWrite's glyph run analysis at the phases Direct2D places them at, blended
+rectangles of whole device pixels; a clip under a rotation or a layer is an offscreen pixmap, and the part that was drawn
+to is blended back with its mask and opacity. Solid colours, gradients and pictures are blended four pixels at a time in
+16-bit integers. Glyphs are masks from DirectWrite's glyph run analysis at the phases Direct2D places them at, blended
 with the gpu device's contrast and gamma and coloured per pixel by the paint; colour fonts are split into their layers,
 and text over 160 px fills the glyph outlines. Cubic images are resampled as on the GPU.
-Effects run on pixmaps, `record` draws into a pixmap as large as what was drawn, and a window surface presents with
-`SetDIBitsToDevice`.
+Effects run on pixmaps with SSE2, an effect with several users once per drawing. A blur up to a sigma of 2.5 is a gaussian
+to three sigma; a larger one is four box averages with fractional ends and the variance of that gaussian, at a cost
+independent of sigma. Dilate and erode double their windows up to the radius. `record` draws into a pixmap as large as
+what was drawn, and a window surface presents with `SetDIBitsToDevice`.
 
 ## Direct3D 12 and Vulkan
 

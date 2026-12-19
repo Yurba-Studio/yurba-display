@@ -38,9 +38,10 @@ target_link_libraries(yurba-display-gpu PUBLIC yurba-display-d3d11 yurba-display
 
 # 2D drawing: shapes, paints, bitmaps, effects and text; the d2d backend is Direct2D, DirectWrite and WIC on one shared
 # Direct3D 11 device; the gpu backend draws through display::gpu on that device, the cpu backend in memory.
-add_library(yurba-display-draw STATIC src/draw/types.cpp src/draw/path.cpp src/draw/raster.cpp src/draw/glyphs.cpp
-    src/draw/cpu/context.cpp src/draw/cpu/device.cpp src/draw/cpu/effects.cpp src/draw/cpu/pixmap.cpp src/draw/cpu/record.cpp
-    src/draw/cpu/resample.cpp src/draw/cpu/text.cpp src/draw/d2d/draw.cpp src/draw/d2d/shared.cpp src/draw/d2d/video.cpp src/draw/d2d/window_surface.cpp
+add_library(yurba-display-draw STATIC src/draw/types.cpp src/draw/path.cpp src/draw/coverage.cpp src/draw/raster.cpp src/draw/glyphs.cpp
+    src/draw/cpu/blend.cpp src/draw/cpu/blur.cpp src/draw/cpu/context.cpp src/draw/cpu/device.cpp src/draw/cpu/effects.cpp
+    src/draw/cpu/filters.cpp src/draw/cpu/pixmap.cpp src/draw/cpu/record.cpp
+    src/draw/cpu/resample.cpp src/draw/cpu/shader.cpp src/draw/cpu/shadow.cpp src/draw/cpu/text.cpp src/draw/d2d/draw.cpp src/draw/d2d/shared.cpp src/draw/d2d/video.cpp src/draw/d2d/window_surface.cpp
     src/draw/gpu/atlas.cpp src/draw/gpu/backend.cpp src/draw/gpu/bitmap.cpp src/draw/gpu/context.cpp src/draw/gpu/device.cpp src/draw/gpu/effects.cpp src/draw/gpu/layers.cpp src/draw/gpu/plan.cpp src/draw/gpu/texture.cpp src/draw/gpu/window_surface.cpp
     src/draw/gpu/shapes.cpp src/draw/gpu/text.cpp)
 target_link_libraries(yurba-display-draw PUBLIC yurba-display-d3d11 yurba-display-gpu d2d1 dwrite windowscodecs dxguid ole32)

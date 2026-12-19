@@ -79,6 +79,7 @@ generation made must not be used.
 
 | Member | What it does |
 | --- | --- |
+| `static software_device()` | The device that draws in memory, whichever `get()` gives. |
 | `static prefer_adapter(luid)` | Before the first `get()`: a given GPU (a game's, so shared textures stay on one GPU) instead of the one that drives the primary monitor. |
 | `static use_device(gpu::device*)`, `static hosted()` | Draws on a program's own Direct3D 12 or Vulkan device through a [shared](07-gpu.md) one, from the next generation on; null goes back. Call it on that device's thread while no other thread draws. `false`: the device can't be shared (Direct3D 11) and drawing stays on its own. `hosted` tells which is in use. |
 | `create_shared_picture(width, height)` | While `hosted`: a copy of a bitmap the program samples. `update(bitmap, parts)` copies the changed parts, `texture()` goes to the program's `gpu::device::view_of`. Null otherwise. |

@@ -27,108 +27,6 @@ namespace yurba
 						return std::clamp(x - lo + 0.5f, 0.0f, 1.0f) - std::clamp(x - hi + 0.5f, 0.0f, 1.0f);
 					}
 
-					// Abramowitz and Stegun 7.1.26
-					float erf(float x)
-					{
-						const float t = 1 / (1 + 0.3275911f * std::abs(x));
-						const float poly =
-							((((1.061405429f * t - 1.453152027f) * t + 1.421413741f) * t - 0.284496736f) * t + 0.254829592f) * t;
-						const float y = 1 - poly * std::exp(-x * x);
-						return x < 0 ? -y : y;
-					}
-
-					float corner_inset(float d, float rx, float ry)
-					{
-						if(d <= 0 || ry <= 0) return 0;
-
-						return rx * (1 - std::sqrt(std::clamp(1 - d * d / (ry * ry), 0.0f, 1.0f)));
-					}
-
-					// where row y of the box starts and ends
-					std::pair<float, float> row_span(float y, const rounded_box& b)
-					{
-						const rect& r = b.r;
-						if(y <= r.top || y >= r.bottom) return {0.0f, 0.0f};
-
-						const float from_top = r.top - y;
-						const float from_bottom = y - r.bottom;
-						const float left = std::max(corner_inset(from_top + b.radii[0].height, b.radii[0].width, b.radii[0].height),
-						                            corner_inset(from_bottom + b.radii[3].height, b.radii[3].width, b.radii[3].height));
-						const float right = std::max(corner_inset(from_top + b.radii[1].height, b.radii[1].width, b.radii[1].height),
-						                             corner_inset(from_bottom + b.radii[2].height, b.radii[2].width, b.radii[2].height));
-
-						return {r.left + left, r.right - right};
-					}
-
-					// the box blurred by a gaussian of sigma at p: exact across, sampled down
-					float blurred_box(point p, const rounded_box& b, float sigma)
-					{
-						const rect& r = b.r;
-						if(r.right <= r.left || r.bottom <= r.top) return 0;
-
-						const float k = 0.70710678f / sigma;
-						const auto across = [&](float lo, float hi)
-						{
-							return 0.5f * (erf((hi - p.x) * k) - erf((lo - p.x) * k));
-						};
-
-						const float lo = std::max(r.top, p.y - 4 * sigma);
-						const float hi = std::min(r.bottom, p.y + 4 * sigma);
-						if(hi <= lo) return 0;
-
-						const int n = std::clamp(static_cast<int>((hi - lo) / std::max(sigma * 0.5f, 0.5f)), 8, 64);
-						const float step = (hi - lo) / n;
-
-						float sum = 0;
-						for(int i = 0; i < n; ++i)
-						{
-							const float y = lo + (i + 0.5f) * step;
-							const float t = y - p.y;
-
-							const auto [x0, x1] = row_span(y, b);
-							if(x1 > x0) sum += std::exp(-t * t / (2 * sigma * sigma)) * across(x0, x1);
-						}
-
-						return sum * step / (sigma * 2.5066283f);
-					}
-
-					// signed distance to the box with its corner nearest p
-					float rounded_distance(point p, const rounded_box& b)
-					{
-						const rect& r = b.r;
-						const bool left = p.x < (r.left + r.right) / 2;
-						const bool top = p.y < (r.top + r.bottom) / 2;
-						const size corner = b.radii[top ? (left ? 0 : 1) : (left ? 3 : 2)];
-
-						const float hw = r.width() / 2;
-						const float hh = r.height() / 2;
-						const float rx = std::min(corner.width, hw);
-						const float ry = std::min(corner.height, hh);
-						const float qx = std::abs(p.x - (r.left + r.right) / 2) - (hw - rx);
-						const float qy = std::abs(p.y - (r.top + r.bottom) / 2) - (hh - ry);
-						if(rx <= 0 || ry <= 0) return std::max(qx, qy);
-
-						if(qx > 0 && qy > 0)
-						{
-							// the ellipse's implicit function over its gradient: exact on circles, close on ellipses
-							const float l = std::hypot(qx / rx, qy / ry);
-							return (l - 1) * l / std::max(std::hypot(qx / (rx * rx), qy / (ry * ry)), 1e-6f);
-						}
-
-						if(qx > 0) return qx - rx;
-						if(qy > 0) return qy - ry;
-
-						return std::max(qx - rx, qy - ry);
-					}
-
-					// a pixel's coverage of the box; pixel is a device pixel's size in the box's space
-					float box_cover(const rounded_box& b, point p, float pixel)
-					{
-						if(b.r.empty()) return 0;
-
-						return std::clamp(0.5f - rounded_distance(p, b) / pixel, 0.0f, 1.0f);
-					}
-
 					struct clip_entry
 					{
 							rect area;
@@ -138,7 +36,9 @@ namespace yurba
 
 					struct layer_entry
 					{
+							// transparent outside touched
 							pixmap_ptr px;
+							raster::area touched;
 							pixmap* below = nullptr;
 							path mask;
 							bool has_mask = false;
@@ -196,6 +96,8 @@ namespace yurba
 								if(!t) return;
 
 								const raster::area a = clip_area();
+								touch(a);
+
 								const uint32_t v = pack(premultiplied(c, 1));
 								for(int y = a.top; y < a.bottom; ++y)
 									std::fill(t->row(y) + a.left, t->row(y) + a.right, v);
@@ -412,6 +314,10 @@ namespace yurba
 							std::shared_ptr<image> record(const std::function<void(context&)>& draw) override { return cpu::record(draw); }
 
 						private:
+							pixmap_ptr new_layer(uint32_t width, uint32_t height);
+							// over what is below it; the layer is no longer in m_layers
+							void blend_layer(layer_entry& e);
+
 							pixmap* target() const { return m_layers.empty() ? m_target : m_layers.back().px.get(); }
 
 							void update_clip()
@@ -456,10 +362,10 @@ namespace yurba
 								return to_user * to_paint;
 							}
 
-							// a row of pixels from x0 to x1 shaded and blended; alpha is the row's coverage, null for whole
-							void blend_segment(int x0, int x1, int y, const uint8_t* alpha, const shader& sh, bool whole)
+							// A row of pixels from x0 to x1, within a, shaded and blended; alpha is the row's coverage, null for whole.
+							void blend_segment(const raster::area& a, int x0, int x1, int y, const uint8_t* alpha, const shader& sh,
+							                   bool whole)
 							{
-								const raster::area a = clip_area();
 								if(y < a.top || y >= a.bottom) return;
 
 								const int from = std::max(x0, a.left);
@@ -467,39 +373,69 @@ namespace yurba
 								if(to <= from) return;
 
 								const int n = to - from;
-								m_cover.resize(n);
-								m_colors.resize(n);
+								uint32_t* dst = target()->row(y) + from;
+								if(alpha) alpha += from - x0;
 
 								const float cy = span_cover(y + 0.5f, m_clip.top, m_clip.bottom);
-								for(int i = 0; i < n; ++i)
+								const bool open = cy >= 1 && m_clip.left <= from && m_clip.right >= to;
+								const bool plain = open && !whole && m_blend == primitive_blend::source_over;
+								if(plain && sh.solid())
 								{
-									const int x = from + i;
-									float c = alpha ? alpha[x - x0] / 255.0f : 1;
-									if(whole) c = c > 0 ? 1 : 0;
-
-									m_cover[i] = c * cy * span_cover(x + 0.5f, m_clip.left, m_clip.right);
+									blend_solid(dst, n, sh.color(), alpha);
+									return;
 								}
 
+								m_colors.resize(n);
 								sh.row(from, y, n, m_colors.data());
-								blend_row(target()->row(y) + from, n, m_colors.data(), m_cover.data(), m_blend);
+								if(plain)
+								{
+									blend_over(dst, n, m_colors.data(), alpha);
+									return;
+								}
+
+								m_cover.resize(n);
+								for(int i = 0; i < n; ++i)
+								{
+									float c = alpha ? alpha[i] * (1.0f / 255) : 1;
+									if(whole) c = c > 0 ? 1 : 0;
+
+									m_cover[i] = open ? c : c * cy * span_cover(from + i + 0.5f, m_clip.left, m_clip.right);
+								}
+
+								blend_row(dst, n, m_colors.data(), m_cover.data(), m_blend);
 							}
 
 							void fill_lines(const paint& p, fill_rule rule, bool whole = false)
 							{
-								if(!target()) return;
+								if(target()) fill_lines(shader(p, p.kind == paint::solid ? matrix{} : paint_matrix(p)), rule, whole);
+							}
 
+							void fill_lines(const shader& sh, fill_rule rule, bool whole)
+							{
+								const raster::area a = clip_area();
 								m_coverage.clear();
-								raster::fill(m_lines, rule, clip_area(), m_coverage);
+								raster::fill(m_lines, rule, a, m_coverage);
 
-								const shader sh(p, paint_matrix(p));
 								for(const raster::span& sp : m_coverage.spans)
+								{
+									touch({sp.left, sp.top, sp.right, sp.bottom});
 									for(int y = sp.top; y < sp.bottom; ++y)
-										blend_segment(sp.left, sp.right, y, nullptr, sh, whole);
+										blend_segment(a, sp.left, sp.right, y, nullptr, sh, whole);
+								}
 
 								for(const raster::strip& st : m_coverage.strips)
+								{
+									touch({st.x, st.y, st.x + st.w, st.y + raster::k_rows});
 									for(int r = 0; r < raster::k_rows; ++r)
-										blend_segment(st.x, st.x + st.w, st.y + r, &m_coverage.alpha[st.alpha + size_t(r) * st.w], sh,
+										blend_segment(a, st.x, st.x + st.w, st.y + r, &m_coverage.alpha[st.alpha + size_t(r) * st.w], sh,
 										              whole);
+								}
+							}
+
+							// a layer knows where it was drawn to
+							void touch(const raster::area& a)
+							{
+								if(!m_layers.empty()) m_layers.back().touched = raster::united(m_layers.back().touched, a);
 							}
 
 							// px drawn through to_user, within area of the user space, then the current transform
@@ -545,6 +481,8 @@ namespace yurba
 							std::vector<clip_entry> m_clips;
 							rect m_clip = rect::infinite();
 							std::vector<layer_entry> m_layers;
+							// transparent ones for the next layers
+							std::vector<pixmap_ptr> m_spare;
 
 							std::vector<raster::line> m_lines;
 							raster::coverage m_coverage;
@@ -573,8 +511,24 @@ namespace yurba
 						fill_rule rule = fill_rule::nonzero;
 						if(!raster::flatten(path::from_rect(area), m_transform, m_lines, rule)) return;
 
+						// the image's own pixels are blended as they are, others through a paint
+						int dx = 0;
+						int dy = 0;
+						const bool over = mode == composite::source_over && px.alpha_mode() == alpha::premultiplied;
+						const bool moved = whole_move(to_pixels, dx, dy);
+						const interpolation sampling = filter == interpolation::nearest ? filter : interpolation::linear;
+						if(over && !moved)
+						{
+							fill_lines(shader(px, to_pixels, sampling, opacity), rule, false);
+							return;
+						}
+
 						m_coverage.clear();
-						const raster::area a = clip_area();
+						raster::area a = clip_area();
+						if(!unbounded) a = intersect(a, raster::outward(m_transform.bounds(area)));
+						if(is_empty(a)) return;
+
+						touch(a);
 						raster::fill(m_lines, rule, a, m_coverage);
 
 						std::vector<float> inside(size_t(a.right - a.left) * (a.bottom - a.top), 0.0f);
@@ -584,9 +538,12 @@ namespace yurba
 						};
 
 						for(const raster::span& sp : m_coverage.spans)
-							for(int y = sp.top; y < sp.bottom; ++y)
-								for(int x = std::max(sp.left, a.left); x < std::min(sp.right, a.right); ++x)
-									at(x, y) = 1;
+						{
+							const int from = std::max(sp.left, a.left);
+							const int to = std::min(sp.right, a.right);
+							for(int y = sp.top; y < sp.bottom && to > from; ++y)
+								std::fill_n(&at(from, y), to - from, 1.0f);
+						}
 
 						for(const raster::strip& st : m_coverage.strips)
 						{
@@ -603,27 +560,35 @@ namespace yurba
 							}
 						}
 
-						const bool smooth = filter != interpolation::nearest;
 						const int n = a.right - a.left;
+						std::vector<float> columns(n);
+						for(int i = 0; i < n; ++i)
+							columns[i] = span_cover(a.left + i + 0.5f, m_clip.left, m_clip.right);
+
+						const bool own = over && m_blend == primitive_blend::source_over && a.left + dx >= 0 && a.top + dy >= 0 &&
+						                 a.right + dx <= static_cast<int>(px.width()) && a.bottom + dy <= static_cast<int>(px.height());
+
 						std::vector<rgba> row(n);
 						m_cover.resize(n);
 						for(int y = a.top; y < a.bottom; ++y)
 						{
 							const float cy = span_cover(y + 0.5f, m_clip.top, m_clip.bottom);
-							for(int x = a.left; x < a.right; ++x)
-							{
-								const float c = at(x, y) * cy * span_cover(x + 0.5f, m_clip.left, m_clip.right);
-								rgba s{};
-								if(c > 0)
-								{
-									const point p = to_pixels.apply({x + 0.5f, y + 0.5f});
-									s = px.sample(p.x, p.y, smooth ? interpolation::linear : interpolation::nearest, extend::clamp,
-									              extend::clamp);
-								}
+							const float* covered = &at(a.left, y);
+							for(int i = 0; i < n; ++i)
+								m_cover[i] = covered[i] * cy * columns[i];
 
-								row[x - a.left] = {s.r * opacity, s.g * opacity, s.b * opacity, s.a * opacity};
-								m_cover[x - a.left] = c;
+							if(own)
+							{
+								for(int i = 0; i < n; ++i)
+									m_cover[i] *= opacity;
+
+								blend_pixels(t->row(y) + a.left, n, px.row(y + dy) + a.left + dx, m_cover.data());
+								continue;
 							}
+
+							px.sample_row(to_pixels, a.left, y, n, sampling, m_cover.data(), row.data());
+							for(int i = 0; i < n && opacity < 1; ++i)
+								row[i] = {row[i].r * opacity, row[i].g * opacity, row[i].b * opacity, row[i].a * opacity};
 
 							uint32_t* dst = t->row(y) + a.left;
 							if(mode == composite::source_over)
@@ -663,6 +628,10 @@ namespace yurba
 						const gpu_backend::text_params& tp = gpu_backend::system_text_params();
 						const float* curve = tp.gamma_curve;
 						const raster::area a = clip_area();
+						const raster::area drawn = intersect(a, {ox + g.x, oy + g.y, ox + g.x + g.width, oy + g.y + g.height});
+						if(is_empty(drawn)) return;
+
+						touch(drawn);
 						const float base_contrast = g.cleartype ? tp.cleartype_contrast : tp.grayscale_contrast;
 
 						// Direct2D's text blending, as the GPU backend's shader does it
@@ -809,6 +778,8 @@ namespace yurba
 						const int x1 = std::min(c.right, static_cast<int>(std::ceil(area.right)));
 						const int y1 = std::min(c.bottom, static_cast<int>(std::ceil(area.bottom)));
 
+						if(x1 > x0 && y1 > y0) touch({x0, y0, x1, y1});
+
 						const rgba col = premultiplied(s.c, 1);
 						const float pixel = 1 / sx;
 						for(int y = y0; y < y1; ++y)
@@ -858,7 +829,7 @@ namespace yurba
 						if(!below) return;
 
 						layer_entry e;
-						e.px = std::make_shared<pixmap>(below->width(), below->height(), alpha::premultiplied);
+						e.px = new_layer(below->width(), below->height());
 						e.below = const_cast<pixmap*>(below);
 						e.opacity = l.opacity;
 						e.clip = m_clip;
@@ -885,7 +856,11 @@ namespace yurba
 							e.paint_to_device = m_transform;
 						}
 
-						if(l.from_background) *e.px = *below;
+						if(l.from_background)
+						{
+							e.px->copy_pixels(*below);
+							e.touched = {0, 0, static_cast<int>(below->width()), static_cast<int>(below->height())};
+						}
 
 						m_layers.push_back(std::move(e));
 					}
@@ -896,24 +871,53 @@ namespace yurba
 
 						layer_entry e = std::move(m_layers.back());
 						m_layers.pop_back();
+						blend_layer(e);
 
-						pixmap& dst = *e.below;
-						const int w = static_cast<int>(dst.width());
-						const int h = static_cast<int>(dst.height());
+						for(int y = e.touched.top; y < e.touched.bottom; ++y)
+							std::fill(e.px->row(y) + e.touched.left, e.px->row(y) + e.touched.right, 0);
 
-						// how much of each pixel the layer keeps: its content bounds, its mask, its opacity paint
-						std::vector<float> keep(size_t(w) * h, 0.0f);
-						for(int y = 0; y < h; ++y)
+						m_spare.push_back(std::move(e.px));
+					}
+
+					pixmap_ptr cpu_context::new_layer(uint32_t width, uint32_t height)
+					{
+						while(!m_spare.empty())
 						{
-							const float cy =
-								span_cover(y + 0.5f, std::max(e.content.top, e.clip.top), std::min(e.content.bottom, e.clip.bottom));
-							if(cy <= 0) continue;
+							pixmap_ptr px = std::move(m_spare.back());
+							m_spare.pop_back();
+							if(px->width() == width && px->height() == height) return px;
+						}
 
+						return std::make_shared<pixmap>(width, height, alpha::premultiplied);
+					}
+
+					void cpu_context::blend_layer(layer_entry& e)
+					{
+						// where it can show
+						pixmap& dst = *e.below;
+						const rect shown = {std::max(e.content.left, e.clip.left), std::max(e.content.top, e.clip.top),
+						                    std::min(e.content.right, e.clip.right), std::min(e.content.bottom, e.clip.bottom)};
+						const raster::area whole = {0, 0, static_cast<int>(dst.width()), static_cast<int>(dst.height())};
+						e.touched = intersect(e.touched, whole);
+						const raster::area a = intersect(e.touched, raster::outward(shown));
+						if(is_empty(a)) return;
+
+						touch(a);
+
+						const int w = a.right - a.left;
+						const int h = a.bottom - a.top;
+
+						// how much of each pixel the layer keeps: its bounds, its mask, its opacity paint
+						std::vector<float> keep(size_t(w) * h);
+						for(int x = 0; x < w; ++x)
+							keep[x] = span_cover(a.left + x + 0.5f, shown.left, shown.right) * e.opacity;
+
+						// the first row holds the columns' part until it gets its own
+						for(int y = h - 1; y >= 0; --y)
+						{
+							const float cy = span_cover(a.top + y + 0.5f, shown.top, shown.bottom);
 							for(int x = 0; x < w; ++x)
-								keep[size_t(y) * w + x] =
-									cy *
-									span_cover(x + 0.5f, std::max(e.content.left, e.clip.left), std::min(e.content.right, e.clip.right)) *
-									e.opacity;
+								keep[size_t(y) * w + x] = cy * keep[x];
 						}
 
 						if(e.has_mask)
@@ -924,7 +928,7 @@ namespace yurba
 							if(raster::flatten(e.mask, e.mask_to_device, m_lines, rule))
 							{
 								m_coverage.clear();
-								raster::fill(m_lines, rule, {0, 0, w, h}, m_coverage);
+								raster::fill(m_lines, rule, a, m_coverage);
 
 								// an aliased mask: a pixel is in when half of it is
 								if(e.mask_aliased)
@@ -934,20 +938,23 @@ namespace yurba
 								}
 
 								for(const raster::span& sp : m_coverage.spans)
-									for(int y = sp.top; y < sp.bottom; ++y)
-										for(int x = sp.left; x < sp.right; ++x)
-											mask[size_t(y) * w + x] = 1;
+								{
+									const int from = std::max(sp.left, a.left);
+									const int to = std::min(sp.right, a.right);
+									for(int y = std::max(sp.top, a.top); y < std::min(sp.bottom, a.bottom) && to > from; ++y)
+										std::fill_n(&mask[size_t(y - a.top) * w + (from - a.left)], to - from, 1.0f);
+								}
 
 								for(const raster::strip& st : m_coverage.strips)
 								{
 									for(int r = 0; r < raster::k_rows; ++r)
 									{
-										const int y = st.y + r;
+										const int y = st.y + r - a.top;
 										if(y < 0 || y >= h) continue;
 
 										for(int c = 0; c < st.w; ++c)
 										{
-											const int x = st.x + c;
+											const int x = st.x + c - a.left;
 											if(x >= 0 && x < w)
 												mask[size_t(y) * w + x] = m_coverage.alpha[st.alpha + size_t(r) * st.w + c] / 255.0f;
 										}
@@ -959,7 +966,6 @@ namespace yurba
 								keep[i] *= mask[i];
 						}
 
-						std::vector<rgba> row(w);
 						std::vector<rgba> alpha_row(w);
 						std::unique_ptr<shader> opacity;
 						if(e.opacity_paint)
@@ -975,18 +981,13 @@ namespace yurba
 
 						for(int y = 0; y < h; ++y)
 						{
-							if(opacity) opacity->row(0, y, w, alpha_row.data());
+							if(opacity) opacity->row(a.left, a.top + y, w, alpha_row.data());
 
-							const uint32_t* src = e.px->row(y);
 							float* k = &keep[size_t(y) * w];
-							for(int x = 0; x < w; ++x)
-							{
-								if(opacity) k[x] *= alpha_row[x].a;
+							for(int x = 0; x < w && opacity; ++x)
+								k[x] *= alpha_row[x].a;
 
-								row[x] = unpack(src[x]);
-							}
-
-							blend_row(dst.row(y), w, row.data(), k, primitive_blend::source_over);
+							blend_pixels(dst.row(a.top + y) + a.left, w, e.px->row(a.top + y) + a.left, k);
 						}
 					}
 				} // namespace

@@ -665,6 +665,8 @@ namespace yurba
 			{
 				public:
 					static device& get();
+					// the one that draws in memory, whatever get() is
+					static device& software_device();
 					// before the first get(): a given GPU (a game's, so shared textures stay on one GPU)
 					static void prefer_adapter(uint64_t luid);
 
