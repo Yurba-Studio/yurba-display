@@ -27,9 +27,17 @@ namespace yurba
 		{
 			const UINT_PTR size_move_timer = 0x59440001; // an id the program is unlikely to use
 
-			BOOL CALLBACK first_icon(HMODULE, LPCWSTR, LPWSTR name, LONG_PTR param)
+			struct icon_request
 			{
-				*(LPWSTR*) param = name;
+					int size = 0;
+					HICON icon = nullptr;
+			};
+
+			// the name is gone after the enumeration, so the icon is loaded here
+			BOOL CALLBACK load_first_icon(HMODULE mod, LPCWSTR, LPWSTR name, LONG_PTR param)
+			{
+				auto& request = *reinterpret_cast<icon_request*>(param);
+				request.icon = (HICON) LoadImageW(mod, name, IMAGE_ICON, request.size, request.size, LR_DEFAULTCOLOR);
 				return FALSE;
 			}
 
@@ -59,12 +67,10 @@ namespace yurba
 
 		HICON app_icon(int size)
 		{
-			HMODULE mod = GetModuleHandleW(nullptr);
-			LPWSTR name = nullptr;
-			EnumResourceNamesW(mod, RT_GROUP_ICON, first_icon, (LONG_PTR) &name);
-
-			HICON icon = name ? (HICON) LoadImageW(mod, name, IMAGE_ICON, size, size, LR_DEFAULTCOLOR) : nullptr;
-			return icon ? icon : LoadIcon(nullptr, IDI_APPLICATION);
+			icon_request request;
+			request.size = size;
+			EnumResourceNamesW(GetModuleHandleW(nullptr), RT_GROUP_ICON, load_first_icon, reinterpret_cast<LONG_PTR>(&request));
+			return request.icon ? request.icon : LoadIcon(nullptr, IDI_APPLICATION);
 		}
 
 		struct window::impl
