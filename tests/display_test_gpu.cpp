@@ -88,8 +88,10 @@ namespace
 
 		D3D12_TEXTURE_COPY_LOCATION dst{readback.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT};
 		dst.PlacedFootprint.Footprint = {DXGI_FORMAT_B8G8R8A8_UNORM, 1, 1, 1, 256};
+
 		D3D12_TEXTURE_COPY_LOCATION src{back, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
 		src.SubresourceIndex = 0;
+
 		D3D12_BOX box{0, 0, 0, 1, 1, 1};
 
 		c.list->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
@@ -206,8 +208,19 @@ namespace
 	X(vkCmdClearColorImage)                                                                                                                \
 	X(vkCmdCopyImageToBuffer)                                                                                                              \
 	X(vkQueueSubmit)                                                                                                                       \
-	X(vkCreateFence) X(vkDestroyFence) X(vkWaitForFences) X(vkResetFences) X(vkResetCommandBuffer) X(vkCreateBuffer) X(vkDestroyBuffer)    \
-		X(vkGetBufferMemoryRequirements) X(vkAllocateMemory) X(vkFreeMemory) X(vkBindBufferMemory) X(vkMapMemory) X(vkUnmapMemory)
+	X(vkCreateFence)                                                                                                                       \
+	X(vkDestroyFence)                                                                                                                      \
+	X(vkWaitForFences)                                                                                                                     \
+	X(vkResetFences)                                                                                                                       \
+	X(vkResetCommandBuffer)                                                                                                                \
+	X(vkCreateBuffer)                                                                                                                      \
+	X(vkDestroyBuffer)                                                                                                                     \
+	X(vkGetBufferMemoryRequirements)                                                                                                       \
+	X(vkAllocateMemory)                                                                                                                    \
+	X(vkFreeMemory)                                                                                                                        \
+	X(vkBindBufferMemory)                                                                                                                  \
+	X(vkMapMemory)                                                                                                                         \
+	X(vkUnmapMemory)
 			VK_TEST_FNS(T)
 #undef T
 

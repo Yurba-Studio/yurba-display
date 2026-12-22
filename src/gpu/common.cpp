@@ -101,7 +101,10 @@ namespace yurba
 			{
 				std::string k;
 				k.reserve(96);
+
+				// first: key_has_shader reads it
 				put(k, d.program);
+
 				put(k, static_cast<uint8_t>(d.streams.size()));
 				for(const vertex_stream& s : d.streams)
 				{
@@ -134,6 +137,11 @@ namespace yurba
 				put(k, d.depth_format);
 				put(k, d.samples);
 				return k;
+			}
+
+			bool key_has_shader(const std::string& key, const shader* s)
+			{
+				return key.size() >= sizeof(s) && std::memcmp(key.data(), &s, sizeof(s)) == 0;
 			}
 
 			uint32_t sampler_key(const sampler_desc& d)

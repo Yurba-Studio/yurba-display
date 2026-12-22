@@ -42,7 +42,8 @@ namespace yurba
 			// DisplayConfig has the exact refresh rate, the name and the HDR state; paths are matched by GDI device name.
 			void add_display_config(std::vector<monitor_info>& list)
 			{
-				UINT32 np = 0, nm = 0;
+				UINT32 np = 0;
+				UINT32 nm = 0;
 				if(GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) != ERROR_SUCCESS) return;
 
 				std::vector<DISPLAYCONFIG_PATH_INFO> paths(np);
@@ -52,6 +53,7 @@ namespace yurba
 				for(UINT32 i = 0; i < np; i++)
 				{
 					const DISPLAYCONFIG_PATH_INFO& p = paths[i];
+
 					DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
 					if(!device_info(source, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, p.sourceInfo.adapterId, p.sourceInfo.id)) continue;
 
@@ -64,6 +66,7 @@ namespace yurba
 
 					const DISPLAYCONFIG_RATIONAL& rate = p.targetInfo.refreshRate;
 					if(rate.Denominator) it->refresh_rate = double(rate.Numerator) / rate.Denominator;
+
 					DISPLAYCONFIG_TARGET_DEVICE_NAME target{};
 					if(device_info(target, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, a, id)) it->name = target.monitorFriendlyDeviceName;
 
@@ -139,7 +142,8 @@ namespace yurba
 						m.refresh_rate = dm.dmDisplayFrequency;
 				}
 
-				UINT dx = 96, dy = 96;
+				UINT dx = 96;
+				UINT dy = 96;
 				GetDpiForMonitor(h, MDT_EFFECTIVE_DPI, &dx, &dy);
 				m.scale = dx / 96.0f;
 

@@ -36,6 +36,7 @@ namespace yurba
 					{
 						int bytes;
 						std::memcpy(&bytes, cover, 4);
+
 						const __m128i v = _mm_cvtsi32_si128(bytes);
 						const __m128i twice = _mm_unpacklo_epi8(v, v);
 						return _mm_unpacklo_epi16(twice, twice);
@@ -55,6 +56,7 @@ namespace yurba
 						const __m128i x = _mm_sub_epi32(_mm_cvtps_epi32(_mm_mul_ps(a, scale)), half);
 						const __m128i y = _mm_sub_epi32(_mm_cvtps_epi32(_mm_mul_ps(b, scale)), half);
 						const __m128i v = _mm_xor_si128(_mm_packs_epi32(x, y), _mm_set1_epi16(-32768));
+
 						constexpr int bgra = _MM_SHUFFLE(3, 0, 1, 2);
 						return _mm_shufflehi_epi16(_mm_shufflelo_epi16(v, bgra), bgra);
 					}
@@ -75,10 +77,12 @@ namespace yurba
 
 					const __m128 c = _mm_loadu_ps(&color.r);
 					const __m128i s = numbers(c, c);
+
 					const auto four = [&](uint32_t* at, const uint8_t* bytes)
 					{
 						__m128i low = s;
 						__m128i high = s;
+
 						if(bytes)
 						{
 							const __m128i covers = spread(bytes);
@@ -100,6 +104,7 @@ namespace yurba
 					uint8_t last_cover[4] = {};
 					std::copy(dst + i, dst + n, last);
 					if(cover) std::copy(cover + i, cover + n, last_cover);
+
 					four(last, cover ? last_cover : nullptr);
 					std::copy_n(last, n - i, dst + i);
 				}
@@ -110,6 +115,7 @@ namespace yurba
 					{
 						__m128i low = numbers(_mm_loadu_ps(&s[0].r), _mm_loadu_ps(&s[1].r));
 						__m128i high = numbers(_mm_loadu_ps(&s[2].r), _mm_loadu_ps(&s[3].r));
+
 						if(bytes)
 						{
 							const __m128i covers = spread(bytes);
@@ -133,6 +139,7 @@ namespace yurba
 					std::copy(dst + i, dst + n, last);
 					std::copy(src + i, src + n, last_src);
 					if(cover) std::copy(cover + i, cover + n, last_cover);
+
 					four(last, last_src, cover ? last_cover : nullptr);
 					std::copy_n(last, n - i, dst + i);
 				}
@@ -141,6 +148,7 @@ namespace yurba
 				{
 					const __m128 one = _mm_set1_ps(1);
 					const bool over = mode == primitive_blend::source_over;
+
 					for(int i = 0; i < n; ++i)
 					{
 						if(cover[i] <= 0) continue;
@@ -155,6 +163,7 @@ namespace yurba
 						// the result where the cover is whole
 						const __m128 d = load(dst[i]);
 						__m128 whole = s;
+
 						switch(mode)
 						{
 						case primitive_blend::copy:
@@ -247,6 +256,7 @@ namespace yurba
 							const rgba& s = src[i];
 							const rgba d = unpack(dst[i]);
 							const float keep = 1 - s.a;
+
 							dst[i] =
 								pack({d.r * keep + (d.a - d.r) * s.r, d.g * keep + (d.a - d.g) * s.g, d.b * keep + (d.a - d.b) * s.b, d.a});
 						}
@@ -259,12 +269,14 @@ namespace yurba
 					const __m128 s1 = _mm_set1_ps(f.s1);
 					const __m128 d0 = _mm_set1_ps(f.d0);
 					const __m128 d1 = _mm_set1_ps(f.d1);
+
 					for(int i = 0; i < n; ++i)
 					{
 						const __m128 s = _mm_loadu_ps(&src[i].r);
 						const __m128 d = load(dst[i]);
 						const __m128 from_source = _mm_mul_ps(s, _mm_add_ps(s0, _mm_mul_ps(s1, alphas(d))));
 						const __m128 from_dest = _mm_mul_ps(d, _mm_add_ps(d0, _mm_mul_ps(d1, alphas(s))));
+
 						dst[i] = store(_mm_add_ps(from_source, from_dest));
 					}
 				}

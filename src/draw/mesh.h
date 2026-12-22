@@ -39,10 +39,12 @@ namespace yurba
 				const float k10 = u * (1 - v);
 				const float k01 = (1 - u) * v;
 				const float k11 = u * v;
+
 				const float x = (1 - v) * top.x + v * bottom.x + (1 - u) * left.x + u * right.x -
 				                (k00 * p[0].x + k10 * p[3].x + k01 * p[9].x + k11 * p[6].x);
 				const float y = (1 - v) * top.y + v * bottom.y + (1 - u) * left.y + u * right.y -
 				                (k00 * p[0].y + k10 * p[3].y + k01 * p[9].y + k11 * p[6].y);
+
 				return {x, y};
 			}
 
@@ -53,6 +55,7 @@ namespace yurba
 				{
 					return (1 - u) * (1 - v) * a + u * (1 - v) * b + u * v * d + (1 - u) * v * e;
 				};
+
 				return {mix(c[0].r, c[1].r, c[2].r, c[3].r), mix(c[0].g, c[1].g, c[2].g, c[3].g), mix(c[0].b, c[1].b, c[2].b, c[3].b),
 				        mix(c[0].a, c[1].a, c[2].a, c[3].a)};
 			}
@@ -64,6 +67,7 @@ namespace yurba
 				const point p1 = m.apply(b);
 				const point p2 = m.apply(c);
 				const point p3 = m.apply(d);
+
 				const auto off = [&](point q)
 				{
 					const float dx = p3.x - p0.x;
@@ -73,6 +77,7 @@ namespace yurba
 
 					return std::abs((q.x - p0.x) * dy - (q.y - p0.y) * dx) / length;
 				};
+
 				return std::max(off(p1), off(p2));
 			}
 
@@ -83,6 +88,7 @@ namespace yurba
 				{
 					return std::max({std::abs(x.r - y.r), std::abs(x.g - y.g), std::abs(x.b - y.b), std::abs(x.a - y.a)});
 				};
+
 				const float levels = std::max(change(a, b), change(c, d)) * 255;
 				const int for_colour = static_cast<int>(std::ceil(levels / 2));
 				const int for_curve = static_cast<int>(std::ceil(std::sqrt(edge_bulge * 4)));
@@ -96,6 +102,7 @@ namespace yurba
 				const color* c = patch.corner;
 				const float along_u = std::max(bulge(p[0], p[1], p[2], p[3], m), bulge(p[9], p[8], p[7], p[6], m));
 				const float along_v = std::max(bulge(p[3], p[4], p[5], p[6], m), bulge(p[0], p[11], p[10], p[9], m));
+
 				nu = mesh_cells(c[0], c[1], c[3], c[2], along_u);
 				nv = mesh_cells(c[0], c[3], c[1], c[2], along_v);
 			}

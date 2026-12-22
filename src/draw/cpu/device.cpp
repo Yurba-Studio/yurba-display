@@ -82,6 +82,7 @@ namespace yurba
 								// rows in the order that keeps each source row until it has moved
 								const int first = dy > 0 ? h - 1 : 0;
 								const int step = dy > 0 ? -1 : 1;
+
 								for(int y = first; y >= 0 && y < h; y += step)
 								{
 									const int from = y - dy;
@@ -89,6 +90,7 @@ namespace yurba
 
 									const int x0 = std::max(0, dx);
 									const int x1 = std::min(w, w + dx);
+
 									std::memmove(m_frame->row(y) + x0, m_frame->row(from) + x0 - dx, size_t(x1 - x0) * 4);
 								}
 
@@ -111,6 +113,7 @@ namespace yurba
 									m_overlay(*m_context, m_frame);
 									m_context->end_draw();
 									m_context->set_target(nullptr);
+
 									shown = m_shown.get();
 								}
 
@@ -175,6 +178,7 @@ namespace yurba
 									HGDIOBJ old = SelectObject(mem, dib);
 									BitBlt(mem, 0, 0, w, h, dc, left, top, SRCCOPY);
 									GdiFlush();
+
 									for(int y = 0; y < h; ++y)
 									{
 										const uint32_t* from = static_cast<const uint32_t*>(bits) + size_t(y) * w;
@@ -201,6 +205,7 @@ namespace yurba
 								const int w = static_cast<int>(m_pixels->width());
 								const int h = static_cast<int>(m_pixels->height());
 								const BITMAPINFO bi = top_down(w, h);
+
 								SetDIBitsToDevice(m_dc, m_left, m_top, w, h, 0, 0, 0, h, m_pixels->row(0), &bi, DIB_RGB_COLORS);
 							}
 
@@ -246,11 +251,13 @@ namespace yurba
 
 								pixmap px(pixels, width, height);
 								std::unique_ptr<context> c = cpu::new_context();
+
 								c->set_target(&px);
 								c->begin_draw();
 								draw(*c);
 								c->end_draw();
 								c->set_target(nullptr);
+
 								return true;
 							}
 

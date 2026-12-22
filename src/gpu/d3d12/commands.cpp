@@ -57,6 +57,11 @@ namespace yurba
 					if(m_index == b) m_index = nullptr;
 				}
 
+				void commands_impl::forget(const shader* s)
+				{
+					if(m_pipeline && m_pipeline->desc().program == s) m_pipeline = nullptr;
+				}
+
 				void commands_impl::set_targets(const targets& t)
 				{
 					m_targets = t;
@@ -102,6 +107,7 @@ namespace yurba
 						return;
 					}
 
+					size = std::min(size, k_max_constants); // a shader sees no more
 					c.bytes.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + size);
 					c.serial = 0;
 					c.size = 0;
@@ -200,14 +206,7 @@ namespace yurba
 					const auto* program = static_cast<const shader_impl*>(p->desc().program);
 					if(!program) return false;
 
-					// room for this draw's views and samplers (both rings start over after a wait for the GPU)
-					if(!m_owner.view_room()) m_owner.flush();
-
-					if(!m_owner.sampler_room())
-					{
-						m_owner.flush();
-						m_owner.clear_sampler_sets();
-					}
+					m_owner.make_room();
 
 					// What the shader samples. A texture that is also a target reads nothing; a depth that is only tested is
 					// read through a read-only view.
@@ -505,6 +504,8 @@ namespace yurba
 					// no depth resolve: a pass writes sample 0
 					if(!from.srv.ptr || !m_owner.depth_resolve_pso) return;
 
+					m_owner.make_room();
+
 					m_owner.transition(from.r, D3D12_RESOURCE_STATE_DEPTH_READ | k_sampled);
 					m_owner.transition(to.r, D3D12_RESOURCE_STATE_DEPTH_WRITE);
 
@@ -531,7 +532,8 @@ namespace yurba
 					// a depth is copied whole
 					const bool whole = impl.depth();
 
-					const uint32_t w = whole ? d.width : region.width, h = whole ? d.height : region.height;
+					const uint32_t w = whole ? d.width : region.width;
+					const uint32_t h = whole ? d.height : region.height;
 					const uint32_t pixel = format_bytes(d.fmt);
 					const uint32_t pitch = (w * pixel + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
 					const uint64_t size = static_cast<uint64_t>(pitch) * h;

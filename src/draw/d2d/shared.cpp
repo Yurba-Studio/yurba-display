@@ -82,6 +82,7 @@ namespace yurba
 			{
 				std::lock_guard<std::mutex> guard(m_lock);
 				if(!m_device && !create_device()) return nullptr;
+
 				return m_device;
 			}
 
@@ -89,6 +90,7 @@ namespace yurba
 			{
 				std::lock_guard<std::mutex> guard(m_lock);
 				if(!m_device && !create_device()) return nullptr;
+
 				return m_d3d;
 			}
 
@@ -96,7 +98,9 @@ namespace yurba
 			{
 				std::lock_guard<std::mutex> guard(m_lock);
 				if(!m_device && !create_device()) return nullptr;
+
 				if(generation) *generation = m_generation.load();
+
 				return m_d3d;
 			}
 
@@ -235,6 +239,7 @@ namespace yurba
 				{
 					std::lock_guard<std::mutex> guard(m_lock);
 					if(!m_device && !create_device()) return ret;
+
 					dev = m_device;
 					gen = m_generation.load();
 				}

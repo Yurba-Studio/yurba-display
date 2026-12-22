@@ -145,7 +145,8 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 
 				std::vector<uint8_t> compile_hlsl(const char* source, const char* target)
 				{
-					ComPtr<ID3DBlob> code, errors;
+					ComPtr<ID3DBlob> code;
+					ComPtr<ID3DBlob> errors;
 					if(FAILED(D3DCompile(source, std::strlen(source), nullptr, nullptr, nullptr, "main", target,
 					                     D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 						return {};
@@ -153,8 +154,6 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					const auto* p = static_cast<const uint8_t*>(code->GetBufferPointer());
 					return {p, p + code->GetBufferSize()};
 				}
-
-				// ----- descriptors -----
 
 				void descriptor_pool::init(ID3D12Device* dev, D3D12_DESCRIPTOR_HEAP_TYPE type)
 				{
@@ -190,8 +189,6 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 				{
 					if(handle.ptr) m_free.push_back(handle);
 				}
-
-				// ----- resources -----
 
 				buffer_impl::~buffer_impl()
 				{
@@ -273,8 +270,6 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 								shapes[s->textures[i]] = s->texture_shapes[i];
 				}
 
-				// ----- the device -----
-
 				device_impl::device_impl(std::shared_ptr<d3d12::device> d, const device_options& o) : m_device(std::move(d))
 				{
 					m_frames = static_cast<int>(std::clamp<uint32_t>(o.frame_latency, 2, k_max_frames));
@@ -321,7 +316,8 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					rd.pParameters = params;
 					rd.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
-					ComPtr<ID3DBlob> blob, errors;
+					ComPtr<ID3DBlob> blob;
+					ComPtr<ID3DBlob> errors;
 					if(FAILED(D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors)) ||
 					   FAILED(dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&m_root))))
 						return;
@@ -685,11 +681,7 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					if(!pso) return;
 
 					uint32_t at = 0;
-					if(!take_views(at))
-					{
-						flush();
-						take_views(at);
-					}
+					if(!take_views(at)) return;
 
 					D3D12_CPU_DESCRIPTOR_HANDLE views[k_texture_units];
 					for(auto& v : views)
@@ -700,12 +692,6 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					const D3D12_CPU_DESCRIPTOR_HANDLE dst = view_heap_cpu(at);
 					const UINT n = k_texture_units;
 					dev->CopyDescriptors(1, &dst, &n, k_texture_units, views, nullptr, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-					if(!sampler_room())
-					{
-						flush();
-						m_sampler_sets.clear();
-					}
 
 					const sampler_desc none{};
 					const D3D12_GPU_DESCRIPTOR_HANDLE samplers = sampler_table(&none, 1);
@@ -965,7 +951,17 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 
 				void device_impl::forget_shader(const shader* s)
 				{
-					std::erase_if(m_pipelines, [&](const auto& p) { return p.second && p.second->desc().program == s; });
+					m_cmd->forget(s);
+					std::erase_if(m_pipelines,
+					              [&](const auto& p)
+					              {
+									  if(!key_has_shader(p.first, s)) return false;
+
+									  // frames on their way may draw with it
+									  if(p.second) retire(p.second->pso);
+
+									  return true;
+								  });
 
 					m_cmd->invalidate();
 				}
@@ -1032,10 +1028,12 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 
 					D3D12_RENDER_TARGET_BLEND_DESC& t = d.BlendState.RenderTarget[0];
 					t.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+
 					const D3D12_BLEND_OP ops[] = {D3D12_BLEND_OP_ADD, D3D12_BLEND_OP_MIN, D3D12_BLEND_OP_MAX};
 					t.BlendOp = ops[static_cast<int>(desc.blend.op)];
 					t.BlendOpAlpha = t.BlendOp;
 					t.LogicOp = D3D12_LOGIC_OP_NOOP;
+
 					t.BlendEnable = desc.blend.enabled ? TRUE : FALSE;
 					t.SrcBlend = blend_of(desc.blend.src);
 					t.DestBlend = blend_of(desc.blend.dst);
@@ -1183,8 +1181,6 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					return out;
 				}
 
-				// ----- swap chains -----
-
 				bool swap_chain_impl::resize(uint32_t width, uint32_t height)
 				{
 					m_owner.flush();
@@ -1197,6 +1193,8 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					auto& f = static_cast<texture_impl&>(frame);
 
 					if(!m_surface->back_buffer() || !f.srv.ptr) return;
+
+					m_owner.make_room();
 
 					resource back{m_surface->back_buffer(), D3D12_RESOURCE_STATE_PRESENT};
 					m_owner.transition(back, D3D12_RESOURCE_STATE_RENDER_TARGET);

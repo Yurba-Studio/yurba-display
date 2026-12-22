@@ -35,7 +35,8 @@ namespace yurba
 
 					// scratch textures grow in steps, so that more of them fit the next run
 					constexpr int k_scratch_step = 64;
-					constexpr int k_max_size = 8192;
+					constexpr int k_max_size = 16384;
+					constexpr int64_t k_max_pixels = int64_t{8192} * 8192;
 					// gaussian samples each side of a pixel
 					constexpr int k_max_taps = 256;
 
@@ -205,15 +206,20 @@ namespace yurba
 
 				const char* filter_runner::refusal(const gpu_effect& e, gpu_texture* target)
 				{
-					const gpu_effect::settings& s = e.get();
+					m_checked.clear();
+					return refused_input(e, target);
+				}
 
+				const char* filter_runner::refused_input(const gpu_effect& e, gpu_texture* target)
+				{
 					for(const gpu_effect::input& in : e.inputs())
 					{
 						if(!in.set) continue;
 
 						if(in.effect)
 						{
-							if(const char* why = refusal(*in.effect, target)) return why;
+							if(!m_checked.insert(in.effect.get()).second) continue;
+							if(const char* why = refused_input(*in.effect, target)) return why;
 
 							continue;
 						}
@@ -362,6 +368,7 @@ namespace yurba
 				{
 					const gpu_effect::settings& s = e.get();
 					filter_pass p{};
+
 					switch(s.k)
 					{
 					case effect::kind::gaussian_blur:
@@ -528,6 +535,7 @@ namespace yurba
 							filtered boxed;
 							if(!pass(p, from, nullptr, soft ? grown(from.area, axis ? 0 : box / 2, axis ? box / 2 : 0) : from.area, boxed))
 								return false;
+
 							from = boxed;
 						}
 
@@ -542,6 +550,7 @@ namespace yurba
 
 						filtered blurred_axis;
 						if(!pass(p, from, nullptr, area, blurred_axis)) return false;
+
 						from = blurred_axis;
 
 						if(last_axis) break;
@@ -582,7 +591,7 @@ namespace yurba
 
 					const int width = area.right - area.left;
 					const int height = area.bottom - area.top;
-					if(width > k_max_size || height > k_max_size) return false;
+					if(width > k_max_size || height > k_max_size || int64_t{width} * height > k_max_pixels) return false;
 
 					out.texture = scratch(width, height);
 					if(!out.texture) return false;
@@ -698,7 +707,7 @@ namespace yurba
 					out = {};
 					if(auto* e = dynamic_cast<gpu_effect*>(&img))
 					{
-						m_why = filter_runner::refusal(*e, m_target.get());
+						m_why = m_filters.refusal(*e, m_target.get());
 						if(m_why) return false;
 
 						// the inputs as drawn so far
@@ -718,7 +727,8 @@ namespace yurba
 						out.x = r->x;
 						out.y = r->y;
 						out.area = {r->x, r->y, r->x + static_cast<int>(r->pixels->width()), r->y + static_cast<int>(r->pixels->height())};
-						return out.texture != m_target;
+						if(out.texture == m_target) m_why = "the target itself";
+						return m_why == nullptr;
 					}
 
 					if(auto* b = dynamic_cast<bitmap*>(&img))
@@ -760,6 +770,7 @@ namespace yurba
 				{
 					const bool bounded_copy = mode == composite::bounded_source_copy;
 					const bool quad = mode == composite::source_over || bounded_copy;
+
 					filtered f;
 					if(!image_pixels(img, f)) return false;
 					if(!f.texture || is_empty(f.area)) return true;

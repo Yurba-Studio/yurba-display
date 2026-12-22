@@ -49,6 +49,19 @@ namespace yurba
 					}
 				}
 
+				void commands_impl::forget(const buffer_impl* b)
+				{
+					for(stream& s : m_streams)
+						if(s.buffer == b->get()) s = {};
+
+					if(m_index == b->get()) m_index = nullptr;
+				}
+
+				void commands_impl::forget(const shader* s)
+				{
+					if(m_pipeline && m_pipeline->desc().program == s) m_pipeline = nullptr;
+				}
+
 				void commands_impl::set_targets(const targets& t)
 				{
 					m_targets = t;
@@ -379,7 +392,8 @@ namespace yurba
 
 					apply_targets(false);
 
-					uint32_t width = 0, height = 0;
+					uint32_t width = 0;
+					uint32_t height = 0;
 					const texture* any = m_targets.count ? m_targets.color[0].tex : m_targets.depth.tex;
 					if(any)
 					{

@@ -128,9 +128,11 @@ namespace
 		shadow->set_input(0, src.get());
 		shadow->set_blur(3);
 		shadow->set_shadow_color(draw::color::rgb(0x202060, 0.8f));
+
 		draw::effect_ptr move = c.create_effect(draw::effect::kind::affine);
 		move->set_input(0, shadow.get());
 		move->set_affine(draw::matrix::translation(5, 6), draw::interpolation::linear);
+
 		draw::effect_ptr over = c.create_effect(draw::effect::kind::composite);
 		over->set_input(0, move.get());
 		over->set_input(1, src.get());
@@ -146,6 +148,7 @@ namespace
 		draw::effect_ptr fade = c.create_effect(draw::effect::kind::opacity);
 		fade->set_input(0, src.get());
 		fade->set_opacity(0.5f);
+
 		draw::effect_ptr crop = c.create_effect(draw::effect::kind::crop);
 		crop->set_input(0, fade.get());
 		crop->set_crop({10, 5, 70, 50});
@@ -343,6 +346,7 @@ namespace
 	void shapes(draw::context& c)
 	{
 		draw::bitmap_ptr picture = make_picture(c);
+
 		c.clear(draw::color::rgb(0xf0f0f0));
 		c.fill_rect({10.5f, 10.25f, 60.75f, 40}, draw::paint::of(draw::color::rgb(0x2050c0)));
 		c.fill_rect({20, 50, 140, 90}, linear_paint());
@@ -401,6 +405,7 @@ namespace
 		Microsoft::WRL::ComPtr<IDWriteFont> font;
 		UINT32 index = 0;
 		BOOL exists = FALSE;
+
 		if(!dw || FAILED(dw->GetSystemFontCollection(&fonts)) || FAILED(fonts->FindFamilyName(family, &index, &exists)) || !exists ||
 		   FAILED(fonts->GetFontFamily(index, &fam)) ||
 		   FAILED(fam->GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, &font)) ||
@@ -413,12 +418,15 @@ namespace
 
 		t.glyphs.resize(points.size());
 		t.face->GetGlyphIndices(points.data(), static_cast<UINT32>(points.size()), t.glyphs.data());
+
 		std::vector<DWRITE_GLYPH_METRICS> metrics(points.size());
 		DWRITE_FONT_METRICS fm;
 		t.face->GetMetrics(&fm);
 		t.face->GetDesignGlyphMetrics(t.glyphs.data(), static_cast<UINT32>(t.glyphs.size()), metrics.data());
+
 		for(const DWRITE_GLYPH_METRICS& m : metrics)
 			t.advances.push_back(m.advanceWidth * em / fm.designUnitsPerEm);
+
 		return t;
 	}
 
@@ -431,6 +439,7 @@ namespace
 		run.count = static_cast<uint32_t>(t.glyphs.size());
 		run.glyphs = t.glyphs.data();
 		run.advances = t.advances.data();
+
 		c.draw_glyphs(at, run, draw::paint::of(col), col);
 	}
 
@@ -438,6 +447,7 @@ namespace
 	void texts(draw::context& c)
 	{
 		const wchar_t* s = L"Hamburgefonstiv 0123 Wxyz";
+
 		c.clear(draw::color::rgb(0xffffff));
 		c.fill_rect({0, 150, 320, 240}, draw::paint::of(draw::color::rgb(0x202830)));
 
@@ -489,6 +499,7 @@ namespace
 			stripes.stops.push_back({from, col});
 			stripes.stops.push_back({to, col});
 		}
+
 		c.fill_rect({10, 10, 310, 110}, stripes);
 
 		draw::paint smooth;
@@ -501,6 +512,7 @@ namespace
 			const float t = k / 300.0f;
 			smooth.stops.push_back({t, draw::color{t, 0.5f + 0.5f * std::sin(t * 12), 1 - t, 1}});
 		}
+
 		c.fill_rect({10, 120, 310, 230}, smooth);
 	}
 
@@ -509,6 +521,7 @@ namespace
 	void large_blurs(draw::context& c)
 	{
 		c.clear(draw::color::rgb(0xffffff));
+
 		draw::bitmap_ptr src = test_bitmap(c, false);
 		if(!src) return;
 
@@ -544,9 +557,11 @@ namespace
 	void mesh(draw::context& c)
 	{
 		c.clear(draw::color::rgb(0xffffff));
+
 		const draw::color stops[] = {draw::color::rgb(0xe03020), draw::color::rgb(0x20a040), draw::color::rgb(0x2040e0),
 		                             draw::color::rgb(0xe0c020), draw::color::rgb(0xe03020)};
 		std::vector<draw::coons_patch> patches;
+
 		const float radius = 220;
 		for(int k = 0; k < 4; ++k)
 		{
@@ -588,6 +603,7 @@ namespace
 	void composites(draw::context& c)
 	{
 		c.clear(draw::color::rgb(0xffffff, 0));
+
 		draw::bitmap_ptr picture = test_bitmap(c, false);
 		if(!picture) return;
 
@@ -601,12 +617,14 @@ namespace
 		                                 draw::composite::xor_,
 		                                 draw::composite::plus,
 		                                 draw::composite::source_copy};
+
 		for(int k = 0; k < 10; ++k)
 		{
 			const float x = static_cast<float>(k % 5 * 64);
 			const float y = static_cast<float>(k / 5 * 110);
 			c.push_clip({x, y, x + 62, y + 100}, true);
 			c.fill_rounded_rect({x + 4, y + 10, x + 56, y + 70}, 14, 14, draw::paint::of(draw::color::rgb(0x2080c0, 0.8f)));
+
 			const draw::point at = {x + 10, y + 30};
 			c.draw_image(*picture, &at, nullptr, draw::interpolation::linear, modes[k]);
 			c.pop_clip();
@@ -618,6 +636,7 @@ namespace
 	void standalone(draw::context& c)
 	{
 		c.clear(draw::color::rgb(0xd0e0f0));
+
 		draw::bitmap_ptr picture = test_bitmap(c, false);
 		if(!picture) return;
 
@@ -670,6 +689,7 @@ namespace
 	void scaled_images(draw::context& c)
 	{
 		c.clear(draw::color::rgb(0x000000));
+
 		std::vector<uint32_t> dot(16 * 16, 0xff000000u);
 		dot[8 * 16 + 8] = 0xffffffffu;
 		draw::bitmap_ptr d = c.create_bitmap(16, 16, {}, dot.data(), 16 * 4);
@@ -690,6 +710,7 @@ namespace
 	void patterns(draw::context& c)
 	{
 		c.clear(draw::color::rgb(0xf0f0e0));
+
 		draw::bitmap_ptr tile = test_bitmap(c, false);
 		if(!tile) return;
 
@@ -720,12 +741,12 @@ namespace
 		c.fill_rect({160, 120, 260, 200}, draw::paint::of(draw::color::rgb(0x803020, 0.5f)));
 		c.set_primitive_blend(draw::primitive_blend::copy);
 		c.fill_rounded_rect({200.3f, 150.6f, 300.2f, 230.4f}, 10, 10, draw::paint::of(draw::color::rgb(0x2040c0, 0.4f)));
+
 		const draw::rect at = {230, 125, 310, 185};
 		c.draw_bitmap(*tile, at, 0.8f, draw::interpolation::linear, nullptr);
 		c.set_primitive_blend(draw::primitive_blend::source_over);
 	}
 
-	// what the atlas can't hold: turned, mirrored and large text, text in a gradient, colour glyphs, a laid out line
 	// sizes of headings, advances in 1/64 pixels with letter spacing
 	void spaced_texts(draw::context& c)
 	{
@@ -745,6 +766,7 @@ namespace
 		}
 	}
 
+	// what the atlas can't hold: turned, mirrored and large text, text in a gradient, colour glyphs, a laid out line
 	void more_texts(draw::context& c)
 	{
 		const wchar_t* s = L"Hamburgefonstiv 0123";
@@ -775,6 +797,7 @@ namespace
 		warm.start = {150, 70};
 		warm.end = {300, 70};
 		warm.stops = {{0, draw::color::rgb(0xc02020)}, {1, draw::color::rgb(0x2040c0)}};
+
 		const text t16 = shape_text(L"Segoe UI", s, 16);
 		draw::glyph_run run;
 		run.face = t16.face.Get();
@@ -782,6 +805,7 @@ namespace
 		run.count = static_cast<uint32_t>(t16.glyphs.size());
 		run.glyphs = t16.glyphs.data();
 		run.advances = t16.advances.data();
+
 		c.draw_glyphs({150, 80}, run, warm, draw::color::rgb(0xc02020));
 
 		draw_text(c, big, 190, {120, 230}, draw::color::rgb(0x408040, 0.8f));
@@ -841,6 +865,7 @@ namespace
 		std::vector<uint8_t> out(k_width * k_height * 4);
 		for(uint32_t y = 0; y < k_height; ++y)
 			std::memcpy(out.data() + y * k_width * 4, p + y * pitch, k_width * 4);
+
 		cpu->unmap();
 		return out;
 	}
@@ -854,6 +879,7 @@ namespace
 
 		const std::vector<uint8_t> a = render(*d2d, scene);
 		const std::vector<uint8_t> b = render(other, scene);
+
 		if(a.empty() || b.size() != a.size()) return check(false, (std::string("draw ") + backend + ": both render").c_str());
 
 		int worst = 0;
@@ -878,12 +904,14 @@ namespace
 				if(FILE* f = std::fopen(path.c_str(), "wb"))
 				{
 					std::fprintf(f, "P6 %u %u 255\n", k_width, k_height);
+
 					const std::vector<uint8_t>& src = k ? b : a;
 					for(size_t i = 0; i < src.size(); i += 4)
 					{
 						const uint8_t rgb[3] = {src[i + 2], src[i + 1], src[i]};
 						std::fwrite(rgb, 1, 3, f);
 					}
+
 					std::fclose(f);
 				}
 			}
@@ -1072,7 +1100,9 @@ namespace
 		int worst = 0;
 		for(size_t i = 0; i < made.size(); ++i)
 			worst = std::max(worst, std::abs(int(made[i]) - int(soft[i])));
+
 		std::printf("  draw d2d shadows, software target vs the GPU: max %d\n", worst);
+
 		// the round corners are antialiased differently
 		check(worst <= 24, "draw d2d: shadows on a software target match");
 	}
@@ -1091,6 +1121,7 @@ namespace
 		target.target = true;
 		draw::bitmap_options read;
 		read.cpu_read = true;
+
 		const draw::bitmap_ptr frame = c.create_bitmap(k_size, k_size, target);
 		const draw::bitmap_ptr source = c.create_bitmap(k_size, k_size, target);
 		const draw::bitmap_ptr copy = c.create_bitmap(k_size, k_size, target);
@@ -1110,6 +1141,7 @@ namespace
 			back->unmap();
 			return (got & 0xFFFFFF) == rgb;
 		};
+
 		const auto fill = [&](draw::bitmap& b, uint32_t rgb)
 		{
 			c.set_target(&b);
@@ -1201,6 +1233,7 @@ namespace
 
 		const double mean = sum / (double(k_width) * k_height * 3);
 		std::printf("  draw %s shadows vs a sampled gaussian: mean %.3f, max %d\n", backend, mean, worst);
+
 		check(mean < max_mean && worst <= max_worst, (std::string("draw ") + backend + " shadows match a sampled gaussian").c_str());
 	}
 
@@ -1351,6 +1384,7 @@ namespace
 		for(UINT misc : {0u, UINT(D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE)})
 		{
 			td.MiscFlags = misc;
+
 			ComPtr<ID3D11Texture2D> from;
 			ComPtr<ID3D11Texture2D> to;
 			d3d->CreateTexture2D(&td, nullptr, &from);
@@ -1361,6 +1395,7 @@ namespace
 			target.overwritten = true;
 			draw::bitmap_ptr source = c.create_bitmap(from.Get(), {});
 			draw::bitmap_ptr out = c.create_bitmap(to.Get(), target);
+
 			draw::bitmap_options read;
 			read.cpu_read = true;
 			draw::bitmap_ptr back = c.create_bitmap(16, 16, read, nullptr, 0);
@@ -1385,8 +1420,10 @@ namespace
 				// Direct3D 11's own reading of its texture
 				draw::bitmap_ptr again = c.create_bitmap(to.Get(), {});
 				back->copy_from(nullptr, *again, nullptr);
+
 				uint32_t pitch = 0;
 				const uint8_t* p = back->map(pitch);
+
 				uint32_t got = 0;
 				if(p) std::memcpy(&got, p + 5 * pitch + 20, 4);
 				if(p) back->unmap();
@@ -1432,6 +1469,7 @@ namespace
 				overlay = under != nullptr;
 				c.fill_rect({5, 5, 50, 50}, draw::paint::of(draw::color::rgb(0xff0000)));
 			});
+
 		w->set_size(400, 300);
 		check(frame() && overlay, (prefix + "after a resize, with an overlay").c_str());
 	}
@@ -1455,13 +1493,159 @@ namespace
 				if(c != '\r') h = (h ^ static_cast<uint8_t>(c)) * 16777619u;
 
 			char hash[16];
-			std::snprintf(hash, sizeof(hash), " %08x\n", h);
+			std::snprintf(hash, sizeof(hash), " %08x", h);
+
 			for(const char* stage : {"vs", "ps"})
 			{
 				const std::string made = file_text(folder + "/spirv/" + name + "_" + stage + ".h");
 				check(made.find(hash) != std::string::npos, "draw vulkan: SPIR-V is current (build yurba-display-spirv)");
 			}
 		}
+	}
+
+	uint32_t pixel_at(const std::vector<uint8_t>& px, uint32_t x, uint32_t y)
+	{
+		uint32_t v = 0;
+		if(!px.empty()) std::memcpy(&v, px.data() + (size_t{y} * k_width + x) * 4, 4);
+		return v;
+	}
+
+	// shapes, gradients, text, pictures and effect graphs far past what a page needs
+	void test_extremes(const char* name, draw::context& c)
+	{
+		const std::string prefix = std::string("draw ") + name + ": ";
+		const draw::paint red = draw::paint::of(draw::color::rgb(0xff0000));
+
+		const std::vector<uint8_t> far_away = render(c,
+		                                             [&](draw::context& r)
+		                                             {
+														 r.clear(draw::color::rgb(0xffffff));
+
+														 draw::path tall;
+														 tall.move_to({10, -1e38f});
+														 tall.line_to({10, 1e38f});
+														 tall.line_to({20, 0});
+														 tall.close();
+														 r.fill_path(tall, red);
+
+														 // its top edge falls by less than a float can divide by
+														 draw::path flat;
+														 flat.move_to({50, 0});
+														 flat.line_to({90, 1e-40f});
+														 flat.line_to({90, 50});
+														 flat.line_to({50, 50});
+														 flat.close();
+														 r.fill_path(flat, red);
+													 });
+		check(pixel_at(far_away, 15, 100) == 0xffff0000u && pixel_at(far_away, 25, 100) == 0xffffffffu,
+		      (prefix + "a path with points far away").c_str());
+		check(pixel_at(far_away, 70, 25) == 0xffff0000u && pixel_at(far_away, 100, 25) == 0xffffffffu,
+		      (prefix + "a path with an edge almost level").c_str());
+
+		// what is in view of a long turned run is what a short one shows
+		std::wstring letters;
+		for(int i = 0; i < 8000; ++i)
+			letters += static_cast<wchar_t>(L'A' + i % 26);
+
+		const auto turned = [&](size_t count)
+		{
+			const text t = shape_text(L"Arial", letters.substr(0, count).c_str(), 12);
+			return render(c,
+			              [&](draw::context& r)
+			              {
+							  r.clear(draw::color::rgb(0xffffff));
+							  r.set_transform(draw::matrix::rotation(45));
+							  if(t.face) draw_text(r, t, 12, {20, 0}, draw::color::rgb(0x000000));
+							  r.set_transform({});
+						  });
+		};
+
+		const std::vector<uint8_t> long_run = turned(letters.size());
+		check(!long_run.empty() && long_run == turned(200), (prefix + "a long turned run").c_str());
+
+		// taller than a filter pass was let to be
+		const std::vector<uint32_t> blue(size_t{128} * 12000, 0xff0000ffu);
+		const std::vector<uint8_t> shrunk =
+			render(c,
+		           [&](draw::context& r)
+		           {
+					   r.clear(draw::color::rgb(0xffffff));
+					   const draw::bitmap_ptr b = r.create_bitmap(128, 12000, {}, blue.data(), 128 * 4);
+					   if(b) r.draw_bitmap(*b, {0, 0, 64, 230}, 1, draw::interpolation::high_quality_cubic, nullptr);
+				   });
+		check(pixel_at(shrunk, 32, 115) == 0xff0000ffu, (prefix + "a tall picture made smaller").c_str());
+
+		// each effect reads the one before it twice: 2^40 ways through the graph
+		const ULONGLONG started = GetTickCount64();
+		const std::vector<uint8_t> chained =
+			render(c,
+		           [&](draw::context& r)
+		           {
+					   r.clear(draw::color::rgb(0xffffff));
+					   const std::vector<uint32_t> px(16 * 16, 0xff0000ffu);
+					   const draw::bitmap_ptr b = r.create_bitmap(16, 16, {}, px.data(), 16 * 4);
+					   if(!b) return;
+
+					   std::vector<draw::effect_ptr> chain;
+					   draw::image* last = b.get();
+					   for(int i = 0; i < 40; ++i)
+					   {
+						   draw::effect_ptr e = r.create_effect(draw::effect::kind::blend);
+						   if(!e) return;
+
+						   e->set_blend(draw::blend_mode::darken);
+						   e->set_input(0, last);
+						   e->set_input(1, last);
+						   last = e.get();
+						   chain.push_back(std::move(e));
+					   }
+
+					   r.draw_image(*last, nullptr, nullptr, draw::interpolation::nearest, draw::composite::source_over);
+				   });
+		check(pixel_at(chained, 8, 8) == 0xff0000ffu && GetTickCount64() - started < 20000,
+		      (prefix + "effects that read each other twice").c_str());
+	}
+
+	// the colours past where the gradient's position is a number
+	void test_far_gradients(draw::context& c)
+	{
+		for(const draw::paint::kind_t kind : {draw::paint::linear, draw::paint::radial})
+			for(const draw::extend spread : {draw::extend::clamp, draw::extend::wrap})
+			{
+				draw::paint p;
+				p.kind = kind;
+				p.spread = spread;
+				p.end = {1, 0};
+				p.rx = p.ry = 1;
+				p.transform = draw::matrix::scale(1e-37f, 1);
+				p.stops = {{0, draw::color::rgb(0xff0000)}, {1, draw::color::rgb(0x0000ff)}};
+
+				const std::vector<uint8_t> px = render(c,
+				                                       [&](draw::context& r)
+				                                       {
+														   r.clear(draw::color::rgb(0xffffff));
+														   r.fill_rect({0, 0, 320, 240}, p);
+													   });
+				check(pixel_at(px, 300, 100) == 0xff0000ffu, "draw cpu: a gradient far from its stops");
+			}
+	}
+
+	// a clip that cuts a pixel in half covers it by half, with a layer inside it too
+	void test_clip_around_layer(draw::context& c)
+	{
+		const std::vector<uint8_t> px = render(c,
+		                                       [&](draw::context& r)
+		                                       {
+												   r.clear(draw::color::rgb(0x000000));
+												   r.push_clip({10.5f, 0, 100, 100});
+												   r.push_layer({});
+												   r.fill_rect({0, 0, 320, 240}, draw::paint::of(draw::color::rgb(0xffffff)));
+												   r.pop_layer();
+												   r.pop_clip();
+											   });
+		const int half = static_cast<int>(pixel_at(px, 10, 50) & 0xff);
+		check(std::abs(half - 0x80) <= 2 && pixel_at(px, 9, 50) == 0xff000000u && pixel_at(px, 11, 50) == 0xffffffffu,
+		      "draw cpu: a clip around a layer");
 	}
 
 	void gpu_draws(gpu::api api, const char* name)
@@ -1490,6 +1674,7 @@ namespace
 		test_shadows(name, *c, 0.1, 8);
 		test_reads(name, *c);
 		compare(name, *c, "turned shadows", turned_shadows, 0.3, 100);
+		test_extremes(name, *c);
 		d3d11_bitmaps(*c, name);
 		window_surfaces(api, name);
 	}
@@ -1510,10 +1695,12 @@ namespace
 			draw::effect_ptr masked = c.create_effect(draw::effect::kind::alpha_mask);
 			const draw::bitmap_ptr from = c.create_bitmap(k_size, k_size, {}, source.data());
 			const draw::bitmap_ptr by = c.create_bitmap(k_size, k_size, {}, mask.data());
+
 			masked->set_input(0, from.get());
 			masked->set_input(1, by.get());
 			c.draw_image(*masked, nullptr, nullptr, draw::interpolation::nearest, draw::composite::source_over);
 		};
+
 		check(draw::device::software_device().paint_pixels(pixels.data(), k_size, k_size, paint), "draw cpu mask: drawn");
 		check(pixels[0] == k_source && pixels[6] == k_source && pixels.back() == k_source, "draw cpu mask: opaque stays");
 		check(pixels[1] == 0x80804020 && pixels[5] == 0, "draw cpu mask: half and none");
@@ -1546,6 +1733,9 @@ void test_draw()
 	test_shadows("cpu", *cpu, 0.1, 8);
 	test_reads("cpu", *cpu);
 	compare("cpu", *cpu, "turned shadows", turned_shadows, 0.3, 100);
+	test_extremes("cpu", *cpu);
+	test_far_gradients(*cpu);
+	test_clip_around_layer(*cpu);
 
 	// Direct2D antialiases the box's round corners in coarser steps
 	if(const std::unique_ptr<draw::context> d2d = draw::d2d::backend_device().new_context())
@@ -1553,6 +1743,7 @@ void test_draw()
 		test_shadows("d2d", *d2d, 0.15, 24);
 		test_reads("d2d", *d2d);
 	}
+
 	test_kept_shadows();
 	test_software_mask();
 	test_raster();

@@ -60,6 +60,7 @@ namespace yurba
 
 				rect area = intersect(grown(m.bounds(reach_of(s)), margin), grown(visible, margin));
 				area = {std::floor(area.left), std::floor(area.top), std::ceil(area.right), std::ceil(area.bottom)};
+
 				const float max_size = static_cast<float>(device::get().max_bitmap_size());
 				if(area.empty() || area.width() > max_size || area.height() > max_size) return;
 
@@ -79,6 +80,7 @@ namespace yurba
 				blurred->set_shadow_color(s.c);
 
 				const point at = {area.left, area.top};
+
 				c.push_layer(clip);
 				c.set_transform(identity);
 				c.draw_image(*blurred, &at);

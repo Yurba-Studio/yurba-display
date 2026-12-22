@@ -53,9 +53,11 @@ namespace yurba
 				struct memory
 				{
 						VkDeviceMemory handle = VK_NULL_HANDLE;
-						VkDeviceSize offset = 0, size = 0;
+						VkDeviceSize offset = 0;
+						VkDeviceSize size = 0;
 						uint8_t* mapped = nullptr;
-						int pool = -1, block = -1;
+						int pool = -1;
+						int block = -1;
 
 						explicit operator bool() const { return handle != VK_NULL_HANDLE; }
 				};
@@ -80,7 +82,8 @@ namespace yurba
 					private:
 						struct range
 						{
-								VkDeviceSize offset, size;
+								VkDeviceSize offset;
+								VkDeviceSize size;
 						};
 
 						struct block
@@ -136,6 +139,11 @@ namespace yurba
 						~buffer_impl() override;
 
 						raw_buffer b;
+
+						// what copies have written, in the stretch of them with this number
+						uint64_t stretch = 0;
+						VkDeviceSize written_from = 0;
+						VkDeviceSize written_to = 0;
 
 					private:
 						device_impl& m_owner;
@@ -214,7 +222,8 @@ namespace yurba
 
 						~shader_impl() override;
 
-						VkShaderModule vs = VK_NULL_HANDLE, ps = VK_NULL_HANDLE;
+						VkShaderModule vs = VK_NULL_HANDLE;
+						VkShaderModule ps = VK_NULL_HANDLE;
 						VkDescriptorSetLayout set = VK_NULL_HANDLE;
 						VkPipelineLayout layout = VK_NULL_HANDLE;
 						std::vector<VkDescriptorSetLayoutBinding> bindings;
@@ -280,6 +289,8 @@ namespace yurba
 						void invalidate();
 						void forget(const texture_impl* t);
 						void forget(const buffer_impl* b);
+						// a shader going away: its pipelines go too
+						void forget(const shader* s);
 
 						void end_rendering();
 						// before copies: rendering ends, and the writes so far are done before the copies touch anything
@@ -330,7 +341,10 @@ namespace yurba
 						// rendering: begun with the targets' views, ended by copies, barriers and target changes
 						bool m_rendering = false;
 						bool m_rendering_read_only = false;
+						// copies were recorded and nothing waits for them yet; goes on into the next command buffer
 						bool m_transfer = false;
+						// counts the stretches of copies with no barrier for what they write
+						uint64_t m_stretch = 0;
 						std::array<VkImageView, k_max_targets + 1> m_rendering_views{};
 
 						// what the command buffer has
@@ -369,7 +383,8 @@ namespace yurba
 					private:
 						device_impl& m_owner;
 						std::unique_ptr<vulkan::surface> m_surface;
-						uint32_t m_width, m_height;
+						uint32_t m_width;
+						uint32_t m_height;
 						bool m_acquired = false;
 				};
 
@@ -497,7 +512,8 @@ namespace yurba
 						bool m_second = false;
 						uint64_t m_serial = 1;
 						VkDeviceSize m_constant_align = 256;
-						VkSemaphore m_wait = VK_NULL_HANDLE, m_signal = VK_NULL_HANDLE;
+						VkSemaphore m_wait = VK_NULL_HANDLE;
+						VkSemaphore m_signal = VK_NULL_HANDLE;
 
 						struct chunk
 						{
@@ -527,7 +543,8 @@ namespace yurba
 
 						void begin();
 						void wait_slot(slot& s);
-						void queue_submit(VkCommandBuffer b, VkSemaphore wait, VkSemaphore signal, VkFence fence);
+						// false: refused, and the device counts as lost
+						bool queue_submit(VkCommandBuffer b, VkSemaphore wait, VkSemaphore signal, VkFence fence);
 
 						// the Direct3D 11 fences the next submit waits for, and signals after a release
 						struct timeline

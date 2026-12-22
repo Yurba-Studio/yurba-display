@@ -44,7 +44,8 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 
 	std::vector<uint8_t> hlsl(const char* source, const char* target)
 	{
-		Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
+		Microsoft::WRL::ComPtr<ID3DBlob> code;
+		Microsoft::WRL::ComPtr<ID3DBlob> errors;
 		if(FAILED(D3DCompile(source, std::strlen(source), nullptr, nullptr, nullptr, "main", target, 0, 0, &code, &errors))) return {};
 
 		const auto* p = static_cast<const uint8_t*>(code->GetBufferPointer());
@@ -79,6 +80,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 				target = dev->create_texture(td);
 
 				const bool vulkan = a == gpu::api::vulkan;
+
 				gpu::shader_desc sd;
 				sd.vs = vulkan ? spirv(k_solid_vs_spirv) : hlsl(k_vs, "vs_5_0");
 				sd.ps = vulkan ? spirv(k_sample_ps_spirv) : hlsl(k_ps, "ps_5_0");
@@ -86,11 +88,13 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 				sd.fragment.textures = {3};
 				sd.fragment.texture_shapes = {gpu::texture_shape::tex2d};
 				sd.fragment.sampler_units = {3};
+
 				std::string error;
 				shader = dev->create_shader(sd, error);
 
 				const float tri[3][7] = {{-1, -1, 0.5f, 1, 1, 1, 1}, {-1, 3, 0.5f, 1, 1, 1, 1}, {3, -1, 0.5f, 1, 1, 1, 1}};
 				vertices = dev->create_buffer({sizeof(tri), gpu::buffer_vertex}, tri);
+
 				if(!target || !shader || !vertices) return false;
 
 				gpu::pipeline_desc pd;
@@ -98,7 +102,9 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 				pd.streams = {{28, false, {{0, gpu::format::rgb32_float, 0}, {1, gpu::format::rgba32_float, 12}}}};
 				pd.targets[0] = gpu::format::bgra8_unorm;
 				pd.target_count = 1;
+
 				pipeline = dev->get_pipeline(pd);
+
 				return pipeline != nullptr;
 			}
 
@@ -108,6 +114,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 				gpu::targets to;
 				to.color[0].tex = target.get();
 				to.count = 1;
+
 				c.set_targets(to);
 				c.set_viewport({0, 0, 4, 4});
 				c.set_pipeline(pipeline);
@@ -179,7 +186,8 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 			});
 
 		uint32_t last = 0;
-		bool order = true, seen = true;
+		bool order = true;
+		bool seen = true;
 		std::shared_ptr<gpu::texture> source;
 		std::unique_ptr<gpu::texture> view;
 		for(bool end = false; !end;)
@@ -193,6 +201,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 					view.reset();
 				}
 			}
+
 			if(!source) continue;
 
 			if(!view) view = p.dev->view_of(source);
@@ -231,17 +240,22 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		t.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
 		t.SampleDesc.Count = 1;
 		t.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
 		const std::vector<uint32_t> px(64 * 64, 0xff204060u);
 		const D3D11_SUBRESOURCE_DATA init{px.data(), 64 * 4, 0};
+
 		Microsoft::WRL::ComPtr<ID3D11Texture2D> frame;
 		d3d->CreateTexture2D(&t, &init, &frame);
 
 		draw::bitmap_options o;
 		o.mode = draw::alpha::ignore;
-		draw::bitmap_ptr b = new_target(c), from = c.create_bitmap(frame.Get(), o);
+		draw::bitmap_ptr b = new_target(c);
+		draw::bitmap_ptr from = c.create_bitmap(frame.Get(), o);
+
 		draw::bitmap_options read;
 		read.cpu_read = true;
 		read.cannot_draw = true;
+
 		draw::bitmap_ptr pixels = c.create_bitmap(64, 64, read);
 		check(b && from && pixels, "a bitmap of a Direct3D 11 texture");
 		if(!b || !from || !pixels) return;
@@ -256,6 +270,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		uint32_t pitch = 0;
 		const uint8_t* m = pixels->map(pitch);
 		check(m && *reinterpret_cast<const uint32_t*>(m + pitch * 30 + 30 * 4) == 0xff204060u, "its pixels");
+
 		pixels->unmap();
 	}
 
@@ -270,7 +285,8 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		check(draw::device::hosted() && draw::device::get().generation() != generation, "a new generation");
 		check(draw::device::get().adapter_luid() == p.dev->adapter_luid() && draw::device::get().max_bitmap_size() >= 8192, "its GPU");
 
-		uint64_t local = 0, shared = 0;
+		uint64_t local = 0;
+		uint64_t shared = 0;
 		draw::device::get().gpu_memory(local, shared);
 		check(local + shared > 0, "gpu_memory");
 
@@ -283,6 +299,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		before = now;
 
 		video(p);
+
 		for(const std::string& m : p.dev->debug_messages())
 			if(m.find("error") != std::string::npos) check(false, m.c_str());
 

@@ -44,6 +44,7 @@ namespace yurba
 			{
 				const point corners[4] = {{r.left, r.top}, {r.right, r.top}, {r.left, r.bottom}, {r.right, r.bottom}};
 				rect out = {FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX};
+
 				for(const point& c : corners)
 				{
 					const point p = apply(c);
@@ -52,6 +53,7 @@ namespace yurba
 					out.right = std::max(out.right, p.x);
 					out.bottom = std::max(out.bottom, p.y);
 				}
+
 				return out;
 			}
 		} // namespace draw

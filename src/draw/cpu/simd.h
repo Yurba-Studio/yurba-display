@@ -63,6 +63,7 @@ namespace yurba
 						// over 257, rounded
 						return _mm_srli_epi16(_mm_add_epi16(_mm_sub_epi16(v, _mm_srli_epi16(v, 8)), _mm_set1_epi16(128)), 8);
 					};
+
 					return _mm_packus_epi16(half(_mm_unpacklo_epi8(pixels, pixels), _mm_unpacklo_epi8(masks, masks)),
 					                        half(_mm_unpackhi_epi8(pixels, pixels), _mm_unpackhi_epi8(masks, masks)));
 				}

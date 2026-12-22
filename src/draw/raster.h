@@ -101,6 +101,7 @@ namespace yurba
 					{
 						return static_cast<int>(std::clamp(v, -1e9f, 1e9f));
 					};
+
 					return {whole(std::floor(r.left)), whole(std::floor(r.top)), whole(std::ceil(r.right)), whole(std::ceil(r.bottom))};
 				}
 

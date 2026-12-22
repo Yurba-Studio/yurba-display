@@ -20,7 +20,8 @@ using Microsoft::WRL::ComPtr;
 
 namespace
 {
-	int failures = 0, passes = 0;
+	int failures = 0;
+	int passes = 0;
 
 	void check(bool ok, const char* what)
 	{
@@ -74,7 +75,13 @@ namespace
 
 	struct recorder : window_events
 	{
-			int resizes = 0, last_w = 0, last_h = 0, states = 0, minimizes = 0, destroys = 0, nc_destroys = 0;
+			int resizes = 0;
+			int last_w = 0;
+			int last_h = 0;
+			int states = 0;
+			int minimizes = 0;
+			int destroys = 0;
+			int nc_destroys = 0;
 			float last_scale = 0;
 			int caption_below = 0; // rows above this are the caption
 
@@ -134,6 +141,7 @@ namespace
 		// the same adapter by its LUID
 		device::options o;
 		o.adapter_luid = d->adapter_luid();
+
 		auto same = device::create(o);
 		check(same && same->adapter_luid() == d->adapter_luid(), "create on a given adapter");
 
@@ -163,7 +171,8 @@ namespace
 		check(big && !big->warp(), "high-performance adapter");
 
 		// a device made elsewhere, with enter/leave around the context
-		int enters = 0, leaves = 0;
+		int enters = 0;
+		int leaves = 0;
 		auto adopted = device::adopt(d->d3d(), [&] { enters++; }, [&] { leaves++; });
 		check(adopted && adopted->d3d() == d->d3d(), "adopt keeps the device");
 		{
@@ -305,7 +314,8 @@ namespace
 		check(w && w->transparent(), "frameless transparent window");
 		if(!w) return;
 
-		RECT wr, cr;
+		RECT wr;
+		RECT cr;
 		GetWindowRect(w->hwnd(), &wr);
 		GetClientRect(w->hwnd(), &cr);
 
@@ -350,6 +360,7 @@ namespace
 		if(!owner) return;
 
 		recorder prec;
+
 		window_options o;
 		o.popup = true;
 		o.owner = owner->hwnd();
@@ -471,7 +482,8 @@ namespace
 		auto fw = window::create(f, &rec);
 		if(fw)
 		{
-			RECT wr2, cr2;
+			RECT wr2;
+			RECT cr2;
 			GetWindowRect(fw->hwnd(), &wr2);
 			GetClientRect(fw->hwnd(), &cr2);
 
@@ -532,7 +544,8 @@ namespace
 		if(!w) return;
 
 		HWND h = w->hwnd();
-		RECT wr, cr;
+		RECT wr;
+		RECT cr;
 		GetWindowRect(h, &wr);
 		GetClientRect(h, &cr);
 
@@ -559,7 +572,9 @@ namespace
 
 		// the background color, painted by WM_ERASEBKGND
 		HDC dc = CreateCompatibleDC(nullptr);
-		HBITMAP bmp = CreateCompatibleBitmap(GetDC(nullptr), 4, 4);
+		HDC screen = GetDC(nullptr);
+		HBITMAP bmp = CreateCompatibleBitmap(screen, 4, 4);
+		ReleaseDC(nullptr, screen);
 		HGDIOBJ old = SelectObject(dc, bmp);
 
 		SendMessageW(h, WM_ERASEBKGND, (WPARAM) dc, 0);
@@ -614,6 +629,7 @@ namespace
 
 		RECT dr{};
 		if(dw) GetWindowRect(dw->hwnd(), &dr);
+
 		check(dw && dr.right - dr.left > 100 && dr.bottom - dr.top > 100, "default size");
 	}
 
@@ -752,7 +768,9 @@ namespace
 
 	struct child_events : window_events
 	{
-			int sizes = 0, resizes = 0, destroys = 0;
+			int sizes = 0;
+			int resizes = 0;
+			int destroys = 0;
 			std::unique_ptr<window>* owner = nullptr; // deleted inside its own WM_DESTROY
 
 			void on_resize(window&, int, int, float) override { resizes++; }
@@ -829,6 +847,51 @@ namespace
 		parent->destroy();
 		check(!c->alive() && ce.destroys == 1, "child: destroyed with the parent");
 		c.reset();
+	}
+
+	// deletes its window as soon as it gets another size
+	struct closing_events : window_events
+	{
+			std::unique_ptr<window>* owner = nullptr;
+
+			void on_resize(window&, int, int, float) override
+			{
+				if(owner) owner->reset();
+			}
+	};
+
+	void test_deleted_on_resize()
+	{
+		window_options o;
+		o.width = 300;
+		o.height = 200;
+
+		{
+			closing_events e;
+			std::unique_ptr<window> w = window::create(o, &e);
+			if(!w) return check(false, "deleted on resize: window");
+
+			e.owner = &w;
+
+			HWND h = w->hwnd();
+			RECT r;
+			GetWindowRect(h, &r);
+			r.right += 150;
+			r.bottom += 100;
+
+			SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(144, 144), reinterpret_cast<LPARAM>(&r));
+
+			check(!w && !IsWindow(h), "deleted inside a change of DPI");
+		}
+
+		closing_events e;
+		std::unique_ptr<window> w = window::create(o, &e);
+		if(!w) return check(false, "deleted on resize: window");
+
+		e.owner = &w;
+		HWND h = w->hwnd();
+		w->set_fullscreen(true);
+		check(!w && !IsWindow(h), "deleted on the way to full screen");
 	}
 
 	bool raw_mouse_to(HWND h)
@@ -940,6 +1003,7 @@ int main()
 	test_misc();
 	test_monitors();
 	test_child_windows();
+	test_deleted_on_resize();
 	test_cursor_modes();
 	test_color_modes(true);
 	test_color_modes(false);

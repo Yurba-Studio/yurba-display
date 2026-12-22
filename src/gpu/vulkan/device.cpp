@@ -112,8 +112,6 @@ namespace yurba
 					}
 				}
 
-				// ----- memory -----
-
 				int allocator::type_for(uint32_t bits, VkMemoryPropertyFlags wanted) const
 				{
 					for(uint32_t i = 0; i < m_props.memoryTypeCount; ++i)
@@ -265,8 +263,6 @@ namespace yurba
 					m_pools.clear();
 				}
 
-				// ----- resources -----
-
 				buffer_impl::~buffer_impl()
 				{
 					m_owner.commands_of().forget(this);
@@ -306,7 +302,8 @@ namespace yurba
 				shader_impl::~shader_impl()
 				{
 					const VkDevice dev = m_owner.dev;
-					const VkShaderModule v = vs, p = ps;
+					const VkShaderModule v = vs;
+					const VkShaderModule p = ps;
 					const VkDescriptorSetLayout s = set;
 					const VkPipelineLayout l = layout;
 
@@ -328,8 +325,6 @@ namespace yurba
 					const VkPipeline p = handle;
 					m_owner.retire([dev, p] { vkDestroyPipeline(dev, p, nullptr); });
 				}
-
-				// ----- the device -----
 
 				device_impl::device_impl(std::shared_ptr<vulkan::device> d, const device_options& o, bool shared) : m_device(std::move(d))
 				{
@@ -459,9 +454,7 @@ namespace yurba
 					for(null_image& n : m_null)
 					{
 						if(n.view) vkDestroyImageView(dev, n.view, nullptr);
-
 						if(n.img.handle) vkDestroyImage(dev, n.img.handle, nullptr);
-
 						memory_pool.free(n.img.mem);
 					}
 
@@ -555,11 +548,13 @@ namespace yurba
 					m_cmd->invalidate();
 				}
 
-				void device_impl::queue_submit(VkCommandBuffer b, VkSemaphore wait, VkSemaphore signal, VkFence fence)
+				bool device_impl::queue_submit(VkCommandBuffer b, VkSemaphore wait, VkSemaphore signal, VkFence fence)
 				{
-					std::vector<VkSemaphore> waits, signals;
+					std::vector<VkSemaphore> waits;
+					std::vector<VkSemaphore> signals;
 					std::vector<VkPipelineStageFlags> stages;
-					std::vector<uint64_t> wait_values, signal_values;
+					std::vector<uint64_t> wait_values;
+					std::vector<uint64_t> signal_values;
 
 					// (the window's image is only written by the copy)
 					if(wait)
@@ -618,10 +613,13 @@ namespace yurba
 						r = vkQueueSubmit(m_queue, 1, &si, fence);
 					}
 
-					if(r == VK_ERROR_DEVICE_LOST)
-						m_device->mark_lost();
-					else if(r != VK_SUCCESS)
-						m_notes.push_back(std::format("error: vkQueueSubmit: {}", static_cast<int>(r)));
+					if(r == VK_SUCCESS) return true;
+
+					// what was recorded is gone, and the images are not in the layouts it left them in
+					m_device->mark_lost();
+					if(r != VK_ERROR_DEVICE_LOST) m_notes.push_back(std::format("error: vkQueueSubmit: {}", static_cast<int>(r)));
+
+					return false;
 				}
 
 				void device_impl::submit()
@@ -632,10 +630,13 @@ namespace yurba
 					vkEndCommandBuffer(m_buffer);
 
 					slot& s = m_slots[m_slot];
-					queue_submit(m_buffer, m_wait, m_signal, s.fence);
+					// a refused submit never signals the fence
+					s.pending = queue_submit(m_buffer, m_wait, m_signal, s.fence);
 					m_wait = m_signal = VK_NULL_HANDLE;
 
-					s.pending = true;
+					// the slot's garbage may be of the frames before
+					if(!s.pending) m_device->idle();
+
 					s.serial = m_serial;
 					m_recording = false;
 					++m_serial;
@@ -879,7 +880,6 @@ namespace yurba
 
 					VkBufferUsageFlags usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 					if(desc.usage & buffer_vertex) usage |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-
 					if(desc.usage & buffer_index) usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
 
 					if(!make_buffer(align_up(desc.size, 256), usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, b->b)) return nullptr;
@@ -987,7 +987,6 @@ namespace yurba
 					ii.tiling = VK_IMAGE_TILING_OPTIMAL;
 					ii.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 					if(desc.usage & texture_sampled) ii.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
-
 					if(desc.usage & texture_render_target) ii.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 
 					auto t = std::make_unique<texture_impl>(*this, desc);
@@ -1152,7 +1151,8 @@ namespace yurba
 						return nullptr;
 					}
 
-					stage_bindings vertex, fragment;
+					stage_bindings vertex;
+					stage_bindings fragment;
 					std::vector<uint32_t> inputs;
 					if(!reflect_spirv(desc.vs, vertex, &inputs, error) || !reflect_spirv(desc.ps, fragment, nullptr, error)) return nullptr;
 
@@ -1214,9 +1214,8 @@ namespace yurba
 
 				void device_impl::forget_shader(const shader* s)
 				{
-					std::erase_if(m_pipelines, [&](const auto& p) { return p.second && p.second->desc().program == s; });
-
-					m_cmd->invalidate();
+					m_cmd->forget(s);
+					std::erase_if(m_pipelines, [&](const auto& p) { return key_has_shader(p.first, s); });
 				}
 
 				const pipeline* device_impl::get_pipeline(const pipeline_desc& desc)
@@ -1315,6 +1314,7 @@ namespace yurba
 					att.dstColorBlendFactor = blend_of(desc.blend.dst);
 					att.srcAlphaBlendFactor = blend_of(desc.blend.src_alpha);
 					att.dstAlphaBlendFactor = blend_of(desc.blend.dst_alpha);
+
 					const VkBlendOp ops[] = {VK_BLEND_OP_ADD, VK_BLEND_OP_MIN, VK_BLEND_OP_MAX};
 					att.colorBlendOp = ops[static_cast<int>(desc.blend.op)];
 					att.alphaBlendOp = att.colorBlendOp;
@@ -1420,8 +1420,6 @@ namespace yurba
 					return out;
 				}
 
-				// ----- swap chains -----
-
 				swap_chain_impl::~swap_chain_impl()
 				{
 					// (the surface's semaphores may still be waited on)
@@ -1476,7 +1474,8 @@ namespace yurba
 					// (what the image had is dropped)
 					barrier(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
-					const int32_t w = static_cast<int32_t>(f.desc().width), h = static_cast<int32_t>(f.desc().height);
+					const int32_t w = static_cast<int32_t>(f.desc().width);
+					const int32_t h = static_cast<int32_t>(f.desc().height);
 					VkImageBlit blit{};
 					blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 					blit.srcOffsets[0] = {0, flip_rows ? h : 0, 0};

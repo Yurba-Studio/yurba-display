@@ -32,6 +32,12 @@ namespace yurba
 
 						return t;
 					}
+
+					// a place too far to have a number takes the last stretch's colour
+					float finite_t(float t)
+					{
+						return std::max(-FLT_MAX, std::min(FLT_MAX, t));
+					}
 				} // namespace
 
 				shader::shader(const paint& p, const matrix& to_paint) : m_kind(p.kind), m_to_paint(to_paint), m_opacity(p.opacity)
@@ -43,6 +49,7 @@ namespace yurba
 						const float dx = p.end.x - p.start.x;
 						const float dy = p.end.y - p.start.y;
 						const float length = dx * dx + dy * dy;
+
 						m_start = p.start;
 						if(length > 1e-12f) m_axis = {dx / length, dy / length};
 					}
@@ -112,10 +119,12 @@ namespace yurba
 				// t grows by step from pixel to pixel: each stretch is done in one go
 				void shader::line_row(float t, float step, int n, rgba* out) const
 				{
+					step = finite_t(step);
+
 					int i = 0;
 					while(i < n)
 					{
-						const float at = t + i * step;
+						const float at = finite_t(t + i * step);
 						size_t k = 0;
 						while(at > m_stretches[k].end)
 							++k;
@@ -128,6 +137,7 @@ namespace yurba
 						const stretch& s = m_stretches[k];
 						const __m128 first = _mm_add_ps(s.base, _mm_mul_ps(s.step, _mm_set1_ps(at)));
 						const __m128 pixel_step = _mm_mul_ps(s.step, _mm_set1_ps(step));
+
 						const int from = i;
 						for(; i < end; ++i)
 							_mm_storeu_ps(&out[i].r, _mm_add_ps(first, _mm_mul_ps(pixel_step, _mm_set1_ps(static_cast<float>(i - from)))));
@@ -165,8 +175,10 @@ namespace yurba
 					size_t k = 0;
 					for(int i = 0; i < n; ++i)
 					{
-						const float t = spread_t(
-							linear ? line + i * line_step : radial(place.x + i * place_step.x, place.y + i * place_step.y), m_spread);
+						const float place_t =
+							linear ? line + i * line_step : radial(place.x + i * place_step.x, place.y + i * place_step.y);
+						const float t = finite_t(spread_t(place_t, m_spread));
+
 						if(k > 0 && t <= m_stretches[k - 1].end) k = 0;
 						while(t > m_stretches[k].end)
 							++k;

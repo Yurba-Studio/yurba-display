@@ -51,6 +51,7 @@ namespace yurba
 
 					auto b = std::make_shared<d3d11_bridge>();
 					b->m_d3d = d3d;
+
 					ComPtr<ID3D11Device5> d5;
 					ComPtr<ID3D11DeviceContext> ctx;
 					d3d->GetImmediateContext(&ctx);
@@ -246,6 +247,7 @@ namespace yurba
 					const bool shareable = (td.MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE) &&
 					                       !(td.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX) && td.MipLevels == 1 &&
 					                       (td.BindFlags & D3D11_BIND_SHADER_RESOURCE);
+
 					d3d11_bridge::twin twin;
 					if(shareable)
 					{
@@ -277,6 +279,7 @@ namespace yurba
 
 					// a device's bridge goes when no texture uses it and others came
 					if(bridges.size() >= 4) bridges.erase(bridges.begin());
+
 					bridges.push_back(made);
 					return made;
 				}

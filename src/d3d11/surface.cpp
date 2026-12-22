@@ -15,7 +15,8 @@ namespace yurba
 					std::shared_ptr<device> dev;
 					detail::swap_chain chain;
 					ComPtr<ID3D11Texture2D> back;
-					int width = 1, height = 1;
+					int width = 1;
+					int height = 1;
 					UINT flags = 0;
 					bool tearing = false;
 					HANDLE wait = nullptr;

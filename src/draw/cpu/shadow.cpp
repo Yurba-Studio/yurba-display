@@ -58,6 +58,7 @@ namespace yurba
 						const float hh = r.height() / 2;
 						const float rx = std::min(corner.width, hw);
 						const float ry = std::min(corner.height, hh);
+
 						const float qx = std::abs(p.x - (r.left + r.right) / 2) - (hw - rx);
 						const float qy = std::abs(p.y - (r.top + r.bottom) / 2) - (hh - ry);
 						if(rx <= 0 || ry <= 0) return std::max(qx, qy);

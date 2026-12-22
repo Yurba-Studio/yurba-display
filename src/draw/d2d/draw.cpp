@@ -10,7 +10,6 @@
 #include <cmath>
 #include <cstdlib>
 #include <map>
-#include <mutex>
 #include <string>
 
 namespace yurba
@@ -24,120 +23,6 @@ namespace yurba
 				namespace
 				{
 					using shared = display::d2d::shared;
-
-					std::shared_ptr<void> hold(IUnknown* object)
-					{
-						return std::shared_ptr<void>(object,
-						                             [](void* p)
-						                             {
-														 if(p) static_cast<IUnknown*>(p)->Release();
-													 });
-					}
-
-					ComPtr<ID2D1Geometry> make_geometry(const path::data& d)
-					{
-						ID2D1Factory5* f = shared::get().factory();
-						ComPtr<ID2D1Geometry> ret;
-						if(!f) return ret;
-
-						switch(d.type)
-						{
-						case path::kind::rect:
-						{
-							ComPtr<ID2D1RectangleGeometry> g;
-							f->CreateRectangleGeometry(to_d2d(d.box), &g);
-							ret = g;
-							break;
-						}
-						case path::kind::ellipse:
-						{
-							ComPtr<ID2D1EllipseGeometry> g;
-							f->CreateEllipseGeometry(D2D1::Ellipse(to_d2d(d.center), d.rx, d.ry), &g);
-							ret = g;
-							break;
-						}
-						case path::kind::rounded_rect:
-						{
-							ComPtr<ID2D1RoundedRectangleGeometry> g;
-							f->CreateRoundedRectangleGeometry(D2D1::RoundedRect(to_d2d(d.box), d.rx, d.ry), &g);
-							ret = g;
-							break;
-						}
-						case path::kind::group:
-						{
-							std::vector<ID2D1Geometry*> parts;
-							for(const path& p : d.parts)
-							{
-								if(ID2D1Geometry* g = native(p)) parts.push_back(g);
-							}
-
-							ComPtr<ID2D1GeometryGroup> g;
-							f->CreateGeometryGroup(static_cast<D2D1_FILL_MODE>(d.rule), parts.data(), static_cast<UINT32>(parts.size()),
-							                       &g);
-							ret = g;
-							break;
-						}
-						case path::kind::transformed:
-						{
-							ID2D1Geometry* source = d.parts.empty() ? nullptr : native(d.parts[0]);
-							ComPtr<ID2D1TransformedGeometry> g;
-							if(source) f->CreateTransformedGeometry(source, to_d2d(d.transform), &g);
-							ret = g;
-							break;
-						}
-						case path::kind::combined:
-						{
-							ID2D1Geometry* a = d.parts.size() < 2 ? nullptr : native(d.parts[0]);
-							ID2D1Geometry* b = d.parts.size() < 2 ? nullptr : native(d.parts[1]);
-							ComPtr<ID2D1PathGeometry1> g;
-							ComPtr<ID2D1GeometrySink> sink;
-							if(!a || !b || FAILED(f->CreatePathGeometry(&g)) || FAILED(g->Open(&sink))) break;
-
-							a->CombineWithGeometry(b, static_cast<D2D1_COMBINE_MODE>(d.mode), nullptr, sink.Get());
-							if(SUCCEEDED(sink->Close())) ret = g;
-							break;
-						}
-						case path::kind::figures:
-						{
-							ComPtr<ID2D1PathGeometry1> g;
-							ComPtr<ID2D1GeometrySink> sink;
-							if(FAILED(f->CreatePathGeometry(&g)) || FAILED(g->Open(&sink))) break;
-
-							sink->SetFillMode(static_cast<D2D1_FILL_MODE>(d.rule));
-							for(const path::figure& fig : d.figures)
-							{
-								sink->BeginFigure(to_d2d(fig.start), D2D1_FIGURE_BEGIN_FILLED);
-								for(const path::segment& s : fig.segments)
-								{
-									switch(s.kind)
-									{
-									case path::segment::line:
-										sink->AddLine(to_d2d(s.p[0]));
-										break;
-									case path::segment::cubic:
-										sink->AddBezier(D2D1::BezierSegment(to_d2d(s.p[0]), to_d2d(s.p[1]), to_d2d(s.p[2])));
-										break;
-									case path::segment::arc:
-										sink->AddArc(D2D1::ArcSegment(
-											to_d2d(s.p[0]), D2D1::SizeF(s.radii.width, s.radii.height), s.rotation,
-											s.clockwise ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
-											s.large ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
-										break;
-									}
-								}
-
-								sink->EndFigure(fig.closed ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
-							}
-
-							if(SUCCEEDED(sink->Close())) ret = g;
-							break;
-						}
-						case path::kind::native:
-							break;
-						}
-
-						return ret;
-					}
 
 					// Direct2D holds back what is drawn until a flush. An effect or a copy reading a bitmap before that would miss
 					// its last drawing, and one overwriting it would change what earlier draws show. So each image knows the batch
@@ -203,6 +88,7 @@ namespace yurba
 									                static_cast<UINT32>(source->right), static_cast<UINT32>(source->bottom));
 
 								if(const auto* source_bitmap = dynamic_cast<d2d_bitmap*>(&from)) flush_batch(source_bitmap->m_use->written);
+
 								before_overwrite();
 								return SUCCEEDED(m_bitmap->CopyFromBitmap(at ? &p : nullptr, native(from), source ? &r : nullptr));
 							}
@@ -253,6 +139,7 @@ namespace yurba
 							void set_input(uint32_t index, image* input) override
 							{
 								if(index >= m_effect->GetInputCount()) m_effect->SetInputCount(index + 1);
+
 								m_effect->SetInput(index, input ? native(*input) : nullptr);
 
 								if(index >= m_use->inputs.size()) m_use->inputs.resize(index + 1);
@@ -298,6 +185,7 @@ namespace yurba
 								const D2D1_MATRIX_5X4_F matrix =
 									D2D1::Matrix5x4F(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13],
 								                     m[14], m[15], m[16], m[17], m[18], m[19]);
+
 								m_effect->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, matrix);
 								if(clamp_output) m_effect->SetValue(D2D1_COLORMATRIX_PROP_CLAMP_OUTPUT, TRUE);
 							}
@@ -337,6 +225,7 @@ namespace yurba
 								static const UINT32 properties[] = {D2D1_TABLETRANSFER_PROP_RED_TABLE, D2D1_TABLETRANSFER_PROP_GREEN_TABLE,
 								                                    D2D1_TABLETRANSFER_PROP_BLUE_TABLE,
 								                                    D2D1_TABLETRANSFER_PROP_ALPHA_TABLE};
+
 								for(int channel = 0; channel < 4; ++channel)
 								{
 									m_effect->SetValue(properties[channel], reinterpret_cast<const BYTE*>(tables[channel]),
@@ -374,6 +263,7 @@ namespace yurba
 					{
 						if(auto* b = dynamic_cast<d2d_bitmap*>(&i)) return b->use();
 						if(auto* e = dynamic_cast<d2d_effect*>(&i)) return e->use();
+
 						return nullptr;
 					}
 
@@ -425,6 +315,7 @@ namespace yurba
 									shared::get().device_lost(m_generation);
 									return false;
 								}
+
 								return SUCCEEDED(hr);
 							}
 
@@ -482,8 +373,10 @@ namespace yurba
 
 								std::vector<image_use*> all;
 								collect(*use, all);
+
 								for(const image_use* u : all)
 									flush_batch(u->written);
+
 								for(image_use* u : all)
 									u->read = m_batch;
 							}
@@ -572,10 +465,12 @@ namespace yurba
 								if(s.c.a <= 0) return;
 
 								const rect visible = visible_area();
+
 								const auto idle = [this]() -> context*
 								{
 									return m_inner || make_inner() ? m_inner.get() : nullptr;
 								};
+
 								if(!draw_kept_shadow(*this, s, visible, idle)) draw_shadow_effect(*this, s, visible);
 							}
 
@@ -583,10 +478,12 @@ namespace yurba
 							{
 								std::vector<D2D1_GRADIENT_MESH_PATCH> list;
 								list.reserve(patches.size());
+
 								auto edge = [](bool aa)
 								{
 									return aa ? D2D1_PATCH_EDGE_MODE_ANTIALIASED : D2D1_PATCH_EDGE_MODE_ALIASED;
 								};
+
 								for(const coons_patch& c : patches)
 								{
 									list.push_back(D2D1::GradientMeshPatchFromCoonsPatch(
@@ -615,6 +512,7 @@ namespace yurba
 								gr.glyphAdvances = run.advances;
 								gr.glyphOffsets = reinterpret_cast<const DWRITE_GLYPH_OFFSET*>(run.offsets);
 								gr.bidiLevel = run.bidi_level;
+
 								const D2D1_POINT_2F at = to_d2d(origin);
 
 								IDWriteFactory5* dw = shared::get().dwrite();
@@ -623,6 +521,7 @@ namespace yurba
 									DWRITE_GLYPH_IMAGE_FORMATS_TRUETYPE | DWRITE_GLYPH_IMAGE_FORMATS_CFF | DWRITE_GLYPH_IMAGE_FORMATS_COLR |
 									DWRITE_GLYPH_IMAGE_FORMATS_SVG | DWRITE_GLYPH_IMAGE_FORMATS_PNG | DWRITE_GLYPH_IMAGE_FORMATS_JPEG |
 									DWRITE_GLYPH_IMAGE_FORMATS_TIFF | DWRITE_GLYPH_IMAGE_FORMATS_PREMULTIPLIED_B8G8R8A8;
+
 								if(!run.color || !dw ||
 								   FAILED(dw->TranslateColorGlyphRun(at, &gr, nullptr, formats, DWRITE_MEASURING_MODE_NATURAL, nullptr, 0,
 								                                     &layers)))
@@ -652,6 +551,7 @@ namespace yurba
 										ComPtr<ID2D1SolidColorBrush> one;
 										if(FAILED(brush->QueryInterface(IID_PPV_ARGS(&one))))
 											m_dc->CreateSolidColorBrush(to_d2d(solid), &one);
+
 										m_dc->DrawSvgGlyphRun(layer_at, &cr->glyphRun, one.Get(), nullptr, cr->paletteIndex,
 										                      cr->measuringMode);
 										break;
@@ -666,6 +566,7 @@ namespace yurba
 											ComPtr<ID2D1SolidColorBrush> layer;
 											D2D1_COLOR_F c = cr->runColor;
 											c.a *= solid.a;
+
 											if(SUCCEEDED(m_dc->CreateSolidColorBrush(c, &layer)))
 												m_dc->DrawGlyphRun(layer_at, &cr->glyphRun, cr->glyphRunDescription, layer.Get(),
 												                   cr->measuringMode);
@@ -728,6 +629,7 @@ namespace yurba
 									l.mask_aliased ? D2D1_ANTIALIAS_MODE_ALIASED : D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
 									to_d2d(l.mask_transform), l.opacity, opacity_brush.Get(),
 									l.from_background ? D2D1_LAYER_OPTIONS1_INITIALIZE_FROM_BACKGROUND : D2D1_LAYER_OPTIONS1_NONE);
+
 								m_dc->PushLayer(params, nullptr);
 								add_clip(l.content);
 							}
@@ -841,12 +743,14 @@ namespace yurba
 								m_dc->BeginDraw();
 								m_dc->SetTransform(D2D1::Matrix3x2F::Identity());
 								started();
+
 								draw(*this);
 								const HRESULT hr = m_dc->EndDraw();
 								stopped();
 
 								m_dc->SetTarget(before.Get());
 								m_dc->SetTransform(transform);
+
 								if(hr == D2DERR_RECREATE_TARGET) shared::get().device_lost(m_generation);
 								if(FAILED(hr) || FAILED(list->Close())) return nullptr;
 
@@ -864,6 +768,7 @@ namespace yurba
 										m_dc->CreateSolidColorBrush(to_d2d(p.c), &m_solid);
 									else
 										m_solid->SetColor(to_d2d(p.c));
+
 									return m_solid.Get();
 								}
 
@@ -939,6 +844,7 @@ namespace yurba
 							{
 								ComPtr<ID2D1Device> device;
 								m_dc->GetDevice(&device);
+
 								ComPtr<ID2D1DeviceContext> dc;
 								if(!device || FAILED(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &dc))) return false;
 
@@ -979,6 +885,7 @@ namespace yurba
 							{
 								const bool ok = m_surface.prepare(width, height);
 								if(m_frame && m_frame->get() != m_surface.frame()) m_frame.reset();
+
 								return ok;
 							}
 
@@ -993,6 +900,7 @@ namespace yurba
 									m_frame.reset();
 								else if(!m_frame || m_frame->get() != f)
 									m_frame = std::make_shared<d2d_bitmap>(ComPtr<ID2D1Bitmap1>(f));
+
 								return m_frame;
 							}
 
@@ -1019,6 +927,7 @@ namespace yurba
 									m_context->target_is(nullptr);
 									m_context->stopped();
 								}
+
 								return ok;
 							}
 
@@ -1049,6 +958,7 @@ namespace yurba
 									{
 										context* c = context_of(dc);
 										const bitmap_ptr b = std::make_shared<d2d_bitmap>(ComPtr<ID2D1Bitmap1>(frame));
+
 										if(c) fn(*c, b);
 									});
 							}
@@ -1061,8 +971,10 @@ namespace yurba
 							context* context_of(ID2D1DeviceContext5* dc)
 							{
 								if(!dc) return nullptr;
+
 								if(!m_context || m_context->get() != dc)
 									m_context = std::make_unique<d2d_context>(dc, shared::get().generation_of(dc));
+
 								return m_context.get();
 							}
 					};
@@ -1083,11 +995,13 @@ namespace yurba
 										m_target.Reset();
 										return nullptr;
 									}
+
 									m_context = std::make_unique<d2d_context>(std::move(d), 0);
 								}
 
 								const RECT area = {left, top, right, bottom};
 								if(FAILED(m_target->BindDC(dc, &area))) return nullptr;
+
 								return m_context.get();
 							}
 
@@ -1130,6 +1044,7 @@ namespace yurba
 									raw = dc;
 									wrapped = std::make_unique<d2d_context>(dc, shared::get().generation_of(dc));
 								}
+
 								return *wrapped;
 							}
 
@@ -1166,7 +1081,6 @@ namespace yurba
 					{
 						return dynamic_cast<d2d_context*>(&c);
 					}
-
 				} // namespace
 
 				ID2D1DeviceContext5* native(context& c)
@@ -1179,6 +1093,7 @@ namespace yurba
 				{
 					if(auto* b = dynamic_cast<d2d_bitmap*>(&i)) return b->get();
 					if(auto* r = dynamic_cast<d2d_recording*>(&i)) return r->get();
+
 					if(auto* e = dynamic_cast<d2d_effect*>(&i))
 					{
 						ID2D1Image* out = nullptr;
@@ -1187,6 +1102,7 @@ namespace yurba
 						if(out) out->Release();
 						return out;
 					}
+
 					return nullptr;
 				}
 
@@ -1200,19 +1116,6 @@ namespace yurba
 				{
 					auto* d = dynamic_cast<d2d_effect*>(&e);
 					return d ? d->get() : nullptr;
-				}
-
-				ID2D1Geometry* native(const path& p)
-				{
-					path::data& d = p.shape_for_backend();
-					std::lock_guard<std::mutex> guard(d.lock);
-					if(!d.made)
-					{
-						ComPtr<ID2D1Geometry> g = make_geometry(d);
-						if(!g) return nullptr;
-						d.made = hold(g.Detach());
-					}
-					return static_cast<ID2D1Geometry*>(d.made.get());
 				}
 
 				ComPtr<ID2D1Brush> brush(context& c, const paint& p)
@@ -1241,6 +1144,7 @@ namespace yurba
 						if(stops)
 							d->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(to_d2d(p.start), to_d2d(p.end)), props, stops,
 							                             &b);
+
 						ret = b;
 						break;
 					}
@@ -1252,6 +1156,7 @@ namespace yurba
 							d->CreateRadialGradientBrush(
 								D2D1::RadialGradientBrushProperties(to_d2d(p.center), to_d2d(p.origin_offset), p.rx, p.ry), props, stops,
 								&b);
+
 						ret = b;
 						break;
 					}
@@ -1265,6 +1170,7 @@ namespace yurba
 							                                                  static_cast<D2D1_EXTEND_MODE>(p.extend_y),
 							                                                  static_cast<D2D1_INTERPOLATION_MODE>(p.filter)),
 							                     props, &b);
+
 						ret = b;
 						break;
 					}
@@ -1273,59 +1179,24 @@ namespace yurba
 					return ret;
 				}
 
-				ComPtr<ID2D1StrokeStyle1> stroke_style(const stroke& s)
-				{
-					ComPtr<ID2D1StrokeStyle1> ret;
-					ID2D1Factory5* f = shared::get().factory();
-					if(!f) return ret;
-
-					// styles belong to the factory; strokes repeat the same few
-					static std::mutex lock;
-					static std::map<std::string, ComPtr<ID2D1StrokeStyle1>> made;
-					std::string key;
-					for(float v : {static_cast<float>(s.start), static_cast<float>(s.end), static_cast<float>(s.dash_cap),
-					               static_cast<float>(s.line_join), s.miter_limit, s.dash_offset, s.hairline ? 1.0f : 0.0f})
-						key.append(reinterpret_cast<const char*>(&v), sizeof(v));
-					key.append(reinterpret_cast<const char*>(s.dashes.data()), s.dashes.size() * sizeof(float));
-					std::lock_guard<std::mutex> guard(lock);
-					auto it = made.find(key);
-					if(it != made.end()) return it->second;
-
-					const D2D1_STROKE_STYLE_PROPERTIES1 props = D2D1::StrokeStyleProperties1(
-						static_cast<D2D1_CAP_STYLE>(s.start), static_cast<D2D1_CAP_STYLE>(s.end), static_cast<D2D1_CAP_STYLE>(s.dash_cap),
-						static_cast<D2D1_LINE_JOIN>(s.line_join), s.miter_limit,
-						s.dashes.empty() ? D2D1_DASH_STYLE_SOLID : D2D1_DASH_STYLE_CUSTOM, s.dash_offset,
-						s.hairline ? D2D1_STROKE_TRANSFORM_TYPE_HAIRLINE : D2D1_STROKE_TRANSFORM_TYPE_NORMAL);
-					f->CreateStrokeStyle(props, s.dashes.empty() ? nullptr : s.dashes.data(), static_cast<UINT32>(s.dashes.size()), &ret);
-					if(made.size() > 256) made.clear();
-					if(ret) made.emplace(std::move(key), ret);
-					return ret;
-				}
-
 				bitmap_ptr wrap(ComPtr<ID2D1Bitmap1> b)
 				{
 					if(!b) return nullptr;
+
 					return std::make_shared<d2d_bitmap>(std::move(b));
 				}
 
 				effect_ptr wrap(ComPtr<ID2D1Effect> e)
 				{
 					if(!e) return nullptr;
-					return std::make_shared<d2d_effect>(std::move(e));
-				}
 
-				path wrap(ComPtr<ID2D1Geometry> g)
-				{
-					path p;
-					path::data& d = p.shape_for_backend();
-					d.type = path::kind::native;
-					if(g) d.made = hold(g.Detach());
-					return p;
+					return std::make_shared<d2d_effect>(std::move(e));
 				}
 
 				std::unique_ptr<context> wrap(ID2D1DeviceContext5* dc)
 				{
 					if(!dc) return nullptr;
+
 					return std::make_unique<borrowed_context>(dc);
 				}
 
@@ -1341,10 +1212,12 @@ namespace yurba
 				static device& d = []() -> device&
 				{
 					const char* v = std::getenv("YURBA_DRAW");
+
 					if(v && (std::string(v) == "gpu" || std::string(v) == "dx11")) return gpu_backend::backend_device();
 					if(v && std::string(v) == "dx12") return gpu_backend::backend_device(display::gpu::api::d3d12);
 					if(v && std::string(v) == "vulkan") return gpu_backend::backend_device(display::gpu::api::vulkan);
 					if(v && std::string(v) == "cpu") return cpu::backend_device();
+
 					return d2d::backend_device();
 				}();
 
@@ -1426,6 +1299,7 @@ namespace yurba
 				ID2D1Multithread* m = nullptr;
 				if(ID2D1Factory5* f = d2d::shared::get().factory()) f->QueryInterface(IID_PPV_ARGS(&m));
 				if(m) m->Enter();
+
 				m_lock = m;
 			}
 
@@ -1439,58 +1313,6 @@ namespace yurba
 			}
 
 			static_assert(sizeof(glyph_offset) == sizeof(DWRITE_GLYPH_OFFSET));
-
-			std::optional<path> glyph_outline(const glyph_run& run, point origin)
-			{
-				ID2D1Factory5* factory = d2d::shared::get().factory();
-				if(!factory || !run.face || !run.count) return std::nullopt;
-
-				d2d::ComPtr<ID2D1PathGeometry1> made;
-				d2d::ComPtr<ID2D1GeometrySink> sink;
-				if(FAILED(factory->CreatePathGeometry(&made)) || FAILED(made->Open(&sink))) return std::nullopt;
-
-				sink->SetFillMode(D2D1_FILL_MODE_WINDING);
-				const HRESULT hr = run.face->GetGlyphRunOutline(run.em, run.glyphs, run.advances,
-				                                                reinterpret_cast<const DWRITE_GLYPH_OFFSET*>(run.offsets), run.count, FALSE,
-				                                                (run.bidi_level & 1) != 0, sink.Get());
-				if(FAILED(sink->Close()) || FAILED(hr)) return std::nullopt;
-
-				return d2d::wrap(d2d::ComPtr<ID2D1Geometry>(made)).transformed(matrix::translation(origin.x, origin.y));
-			}
-
-			rect path::bounds(const matrix& m, float stroke_width, const stroke* style) const
-			{
-				ID2D1Geometry* g = d2d::native(*this);
-				D2D1_RECT_F r = {};
-				if(!g) return {};
-
-				const D2D1_MATRIX_3X2_F t = d2d::to_d2d(m);
-				if(stroke_width > 0)
-					g->GetWidenedBounds(stroke_width, style ? d2d::stroke_style(*style).Get() : nullptr, &t, &r);
-				else
-					g->GetBounds(&t, &r);
-				return d2d::from_d2d(r);
-			}
-
-			bool path::fill_contains(point p, const matrix& m) const
-			{
-				ID2D1Geometry* g = d2d::native(*this);
-				BOOL hit = FALSE;
-				const D2D1_MATRIX_3X2_F t = d2d::to_d2d(m);
-				if(g) g->FillContainsPoint(d2d::to_d2d(p), &t, D2D1_DEFAULT_FLATTENING_TOLERANCE, &hit);
-				return hit;
-			}
-
-			bool path::stroke_contains(point p, float width, const stroke* style, const matrix& m) const
-			{
-				ID2D1Geometry* g = d2d::native(*this);
-				BOOL hit = FALSE;
-				const D2D1_MATRIX_3X2_F t = d2d::to_d2d(m);
-				if(g)
-					g->StrokeContainsPoint(d2d::to_d2d(p), width, style ? d2d::stroke_style(*style).Get() : nullptr, &t,
-					                       D2D1_DEFAULT_FLATTENING_TOLERANCE, &hit);
-				return hit;
-			}
 		} // namespace draw
 	} // namespace display
 } // namespace yurba

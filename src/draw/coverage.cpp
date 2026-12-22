@@ -69,6 +69,9 @@ namespace yurba
 								const float dir = down ? 1.0f : -1.0f;
 								const float dxdy = (x1 - x0) / (y1 - y0);
 
+								// too low to cover anything
+								if(!std::isfinite(dxdy)) return;
+
 								const int first = m_y * k_subrows;
 								const float from = std::max(y0, static_cast<float>(std::max(m_y, m_clip.top) * k_subrows));
 								const float to = std::min(y1, static_cast<float>(std::min(m_y + k_rows, m_clip.bottom) * k_subrows));
@@ -82,6 +85,7 @@ namespace yurba
 								{
 									const float next = std::min(to, static_cast<float>(row + 1));
 									const float next_x = x0 + (next - y0) * dxdy;
+
 									if(inside)
 										piece(row - first, std::clamp(x, left, right), std::clamp(next_x, left, right), dir * (next - y));
 									else
@@ -100,6 +104,7 @@ namespace yurba
 								const float right = static_cast<float>(m_clip.right);
 								float ys[4] = {l.y0, l.y1, l.y1, l.y1};
 								int n = 2;
+
 								for(float side : {left, right})
 								{
 									const float y = dxdy != 0 ? l.y0 + (side - l.x0) / dxdy : l.y0;
@@ -107,6 +112,7 @@ namespace yurba
 								}
 
 								std::sort(ys, ys + n);
+
 								const auto x_at = [&](float y)
 								{
 									return std::clamp(l.x0 + (y - l.y0) * dxdy, left, right);
@@ -124,6 +130,7 @@ namespace yurba
 								const float hi = std::max(xa, xb);
 								const int first = static_cast<int>(std::floor(lo));
 								const int last = static_cast<int>(std::floor(hi));
+
 								if(first >= m_clip.right) return;
 
 								if(first == last)
@@ -203,6 +210,7 @@ namespace yurba
 
 								alignas(16) uint8_t a[16];
 								_mm_store_si128(reinterpret_cast<__m128i*>(a), alphas);
+
 								for(int r = 0; r < k_rows; ++r)
 									std::memset(row(r) + x0, a[r * k_rows], x1 - x0);
 							}
@@ -214,6 +222,7 @@ namespace yurba
 
 								alignas(16) uint8_t a[16];
 								_mm_store_si128(reinterpret_cast<__m128i*>(a), alphas);
+
 								for(int r = 0; r < k_rows; ++r)
 									std::memcpy(row(r) + x0, a + r * k_rows, k_rows);
 							}
@@ -226,6 +235,7 @@ namespace yurba
 									const size_t at = m_out.alpha.size();
 									m_out.strips.push_back({m_start, m_y, w, static_cast<uint32_t>(at)});
 									m_out.alpha.resize(at + size_t(w) * k_rows);
+
 									for(int r = 0; r < k_rows; ++r)
 										std::memcpy(&m_out.alpha[at + size_t(r) * w], row(r) + m_start, w);
 								}
@@ -258,6 +268,7 @@ namespace yurba
 								const __m128i filled = _mm_or_si128(alphas, m_outside);
 								const bool full = _mm_movemask_epi8(_mm_cmpeq_epi8(filled, _mm_set1_epi8(-1))) == 0xffff;
 								const kind wanted = full ? kind::span : kind::strip;
+
 								if(m_kind != wanted || m_end != x0)
 								{
 									close();
@@ -288,6 +299,7 @@ namespace yurba
 					{
 						const __m128 no_sign = _mm_castsi128_ps(_mm_set1_epi32(0x7fffffff));
 						__m128 total = _mm_setzero_ps();
+
 						for(const __m128& sum : sums)
 						{
 							__m128 s = _mm_and_ps(sum, no_sign);
@@ -317,6 +329,7 @@ namespace yurba
 					{
 						__m128 sums[k_subrows] = {};
 						int from = clip.left;
+
 						const auto run = [&](int to)
 						{
 							const __m128i a = alphas_of(sums, rule);
@@ -336,6 +349,7 @@ namespace yurba
 
 								column* columns = &s.columns[size_t(tile) * k_rows];
 								__m128i alphas[k_rows];
+
 								for(int c = 0; c < k_rows; ++c)
 								{
 									for(int k = 0; k < k_subrows; ++k)
@@ -362,6 +376,7 @@ namespace yurba
 						const float top = static_cast<float>(clip.top);
 						const float bottom = static_cast<float>(clip.bottom);
 						const float right = static_cast<float>(clip.right);
+
 						const auto range = [&](const line& l, int& from, int& to)
 						{
 							const float low = std::max(std::min(l.y0, l.y1), top);
@@ -374,6 +389,7 @@ namespace yurba
 						};
 
 						s.starts.assign(size_t(bands) + 1, 0);
+
 						int from = 0;
 						int to = 0;
 						for(const line& l : lines)
@@ -448,6 +464,7 @@ namespace yurba
 					if(is_empty(reach)) return;
 
 					static thread_local scratch s;
+
 					const int first_band = floor_div(reach.top, k_rows);
 					const int bands = floor_div(reach.bottom - 1, k_rows) - first_band + 1;
 					if(!sort_lines(lines, reach, first_band, bands, s)) return;
@@ -461,6 +478,7 @@ namespace yurba
 
 					band_cells cells(s, left, reach);
 					band_writer writer(s, out, reach, left);
+
 					for(int b = 0; b < bands; ++b)
 					{
 						if(s.starts[b] == s.starts[b + 1]) continue;

@@ -124,6 +124,7 @@ namespace yurba
 						{
 							const __m128* in = pixels(i);
 							const __m128 middle = _mm_set1_ps(m_plan.kernel[0]);
+
 							for(int l = 0; l < k_lanes; ++l)
 								out[l] = _mm_mul_ps(in[l], middle);
 
@@ -132,6 +133,7 @@ namespace yurba
 								const __m128 weight = _mm_set1_ps(m_plan.kernel[k]);
 								const __m128* before = in - ptrdiff_t(k) * k_lanes;
 								const __m128* after = in + ptrdiff_t(k) * k_lanes;
+
 								for(int l = 0; l < k_lanes; ++l)
 									out[l] = _mm_add_ps(out[l], _mm_mul_ps(_mm_add_ps(before[l], after[l]), weight));
 							}
@@ -160,6 +162,7 @@ namespace yurba
 						{
 							const __m128* leaving = in - ptrdiff_t(r) * k_lanes;
 							const __m128* entering = in + ptrdiff_t(r + 1) * k_lanes;
+
 							for(int l = 0; l < k_lanes; ++l)
 							{
 								const __m128 ends = _mm_mul_ps(_mm_add_ps(leaving[l - k_lanes], entering[l]), edge);
@@ -177,6 +180,7 @@ namespace yurba
 					uint64_t store_wide(__m128 c)
 					{
 						const __m128i v = _mm_cvtps_epi32(_mm_mul_ps(c, _mm_set1_ps(k_whole)));
+
 						uint64_t out;
 						_mm_storel_epi64(reinterpret_cast<__m128i*>(&out), _mm_packs_epi32(v, v));
 						return out;
@@ -199,14 +203,17 @@ namespace yurba
 
 						std::vector<uint64_t> out(size_t(w) * h);
 						line_blur lines(plan, w, goes_on);
+
 						for(int y = 0; y < h; y += k_lanes)
 						{
 							const int lanes = std::min(k_lanes, h - y);
 							lines.clear();
+
 							for(int l = 0; l < lanes; ++l)
 							{
 								const uint32_t* from = in.row(y + l);
 								__m128* to = lines.pixels(mx) + l;
+
 								for(int x = 0; x < in_w; ++x)
 									to[size_t(x) * k_lanes] = load(from[x]);
 							}
@@ -217,6 +224,7 @@ namespace yurba
 							{
 								const __m128* from = lines.pixels(0) + l;
 								uint64_t* to = &out[size_t(y + l) * w];
+
 								for(int x = 0; x < w; ++x)
 									to[x] = store_wide(from[size_t(x) * k_lanes]);
 							}
@@ -231,14 +239,17 @@ namespace yurba
 						const int w = static_cast<int>(out.width());
 						const int h = static_cast<int>(out.height());
 						line_blur lines(plan, h, goes_on);
+
 						for(int x = 0; x < w; x += k_lanes)
 						{
 							const int lanes = std::min(k_lanes, w - x);
 							lines.clear();
+
 							for(int y = my; y < h - my; ++y)
 							{
 								const uint64_t* from = &in[size_t(y - my) * w + x];
 								__m128* to = lines.pixels(y);
+
 								for(int l = 0; l < lanes; ++l)
 									to[l] = load_wide(from[l]);
 							}
@@ -249,6 +260,7 @@ namespace yurba
 							{
 								const __m128* from = lines.pixels(y);
 								uint32_t* to = out.row(y) + x;
+
 								for(int l = 0; l < lanes; ++l)
 									to[l] = store(from[l]);
 							}
@@ -268,6 +280,7 @@ namespace yurba
 					const std::vector<uint64_t> rows = blurred_rows(*in.px, plan, mx, !soft, across);
 					raster_image out = {std::make_shared<pixmap>(in.px->width() + 2 * mx, in.px->height() + 2 * my, alpha::premultiplied),
 					                    in.x - mx, in.y - my};
+
 					blur_columns(rows, *out.px, plan, my, !soft, down);
 					return out;
 				}

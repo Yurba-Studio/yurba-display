@@ -107,11 +107,13 @@ namespace yurba
 					{
 						m_context.reset();
 						m_shown.reset();
+
 						if(m_chain)
 						{
 							draw::device_lock lock;
 							m_chain.reset();
 						}
+
 						m_owner.reset();
 						m_frame.reset();
 						m_spare.reset();
@@ -131,6 +133,7 @@ namespace yurba
 					{
 						if(!m_context || m_context->generation() != shared::get().generation())
 							m_context = std::make_unique<gpu_context>(m_api);
+
 						return *m_context;
 					}
 
@@ -212,6 +215,7 @@ namespace yurba
 						const float w = static_cast<float>(m_width - std::abs(dx));
 						const float h = static_cast<float>(m_height - std::abs(dy));
 						const rect source = {sx, sy, sx + w, sy + h};
+
 						if(!m_spare->copy_from(&at, *m_frame, &source)) return false;
 
 						std::swap(m_frame, m_spare);
@@ -296,6 +300,7 @@ namespace yurba
 						{
 							if(!m_shown || m_shown->width() != m_width || m_shown->height() != m_height)
 								m_shown = make_frame(m_width, m_height);
+
 							if(!m_shown || !m_shown->copy_from(nullptr, *m_frame, nullptr)) return false;
 
 							gpu_context& c = context_now();
@@ -338,6 +343,7 @@ namespace yurba
 						m_owner->dev->submit();
 						const present_result presented = m_chain->present(false);
 						m_owner->submit();
+
 						if(presented == present_result::lost)
 						{
 							lost();

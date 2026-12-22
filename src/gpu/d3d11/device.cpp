@@ -66,7 +66,8 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					template<class T>
 					ComPtr<T> compile(ID3D11Device* dev, const char* source, const char* target)
 					{
-						ComPtr<ID3DBlob> code, errors;
+						ComPtr<ID3DBlob> code;
+						ComPtr<ID3DBlob> errors;
 						if(FAILED(D3DCompile(source, std::strlen(source), nullptr, nullptr, nullptr, "main", target,
 						                     D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
 							return nullptr;
@@ -131,7 +132,10 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					return compile<ID3D11PixelShader>(dev, source, "ps_5_0");
 				}
 
-				// ----- textures -----
+				buffer_impl::~buffer_impl()
+				{
+					m_owner.commands_of().forget(this);
+				}
 
 				texture_impl::texture_impl(device_impl& owner, const texture_desc& d, ComPtr<ID3D11Resource> r)
 					: m_owner(owner), m_resource(std::move(r))
@@ -218,8 +222,6 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					return view.Get();
 				}
 
-				// ----- the device -----
-
 				device_impl::device_impl(std::shared_ptr<d3d11::device> d) : m_device(std::move(d))
 				{
 					m_dev = m_device->d3d();
@@ -247,6 +249,7 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					vb.ByteWidth = sizeof(zero);
 					vb.Usage = D3D11_USAGE_IMMUTABLE;
 					vb.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+
 					const D3D11_SUBRESOURCE_DATA init{zero, 0, 0};
 					m_dev->CreateBuffer(&vb, &init, &zero_vb);
 
@@ -326,7 +329,7 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					ComPtr<ID3D11Buffer> b;
 					if(FAILED(m_dev->CreateBuffer(&d, data ? &init : nullptr, &b))) return nullptr;
 
-					return std::make_unique<buffer_impl>(desc, std::move(b));
+					return std::make_unique<buffer_impl>(*this, desc, std::move(b));
 				}
 
 				std::unique_ptr<texture> device_impl::create_texture(const texture_desc& desc, const void* pixels, uint32_t row_bytes)
@@ -506,7 +509,8 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 
 				void device_impl::forget_shader(const shader* s)
 				{
-					std::erase_if(m_pipelines, [&](const auto& p) { return p.second->desc().program == s; });
+					m_cmd->forget(s);
+					std::erase_if(m_pipelines, [&](const auto& p) { return key_has_shader(p.first, s); });
 
 					m_cmd->invalidate();
 				}
@@ -584,9 +588,11 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 
 					D3D11_RENDER_TARGET_BLEND_DESC& t = bd.RenderTarget[0];
 					t.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+
 					const D3D11_BLEND_OP ops[] = {D3D11_BLEND_OP_ADD, D3D11_BLEND_OP_MIN, D3D11_BLEND_OP_MAX};
 					t.BlendOp = ops[static_cast<int>(desc.blend.op)];
 					t.BlendOpAlpha = t.BlendOp;
+
 					t.BlendEnable = desc.blend.enabled ? TRUE : FALSE;
 					t.SrcBlend = blend_of(desc.blend.src);
 					t.DestBlend = blend_of(desc.blend.dst);
@@ -656,7 +662,8 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 
 						timer_used[i][slot] = false;
 
-						UINT64 t0 = 0, t1 = 0;
+						UINT64 t0 = 0;
+						UINT64 t1 = 0;
 						if(have_disjoint &&
 						   m_ctx->GetData(timer_queries[i][slot][0].Get(), &t0, sizeof(t0), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK &&
 						   m_ctx->GetData(timer_queries[i][slot][1].Get(), &t1, sizeof(t1), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK &&
@@ -705,8 +712,6 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 					m_info->ClearStoredMessages();
 					return out;
 				}
-
-				// ----- swap chains -----
 
 				bool swap_chain_impl::resize(uint32_t width, uint32_t height)
 				{

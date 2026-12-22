@@ -1,6 +1,7 @@
 #include "glyphs.h"
 #include "d2d/shared.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace yurba
@@ -118,6 +119,7 @@ namespace yurba
 				DWRITE_RENDERING_MODE1 rendering_of(IDWriteFontFace* face, float em, const DWRITE_MATRIX& t, DWRITE_GRID_FIT_MODE& grid)
 				{
 					DWRITE_RENDERING_MODE1 rendering = DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC;
+
 					ComPtr<IDWriteFontFace3> face3;
 					if(face && SUCCEEDED(face->QueryInterface(IID_PPV_ARGS(&face3))))
 						face3->GetRecommendedRenderingMode(em, 96, 96, &t, FALSE, DWRITE_OUTLINE_THRESHOLD_ANTIALIASED,
@@ -149,12 +151,14 @@ namespace yurba
 				};
 
 				glyph_spot s;
+
 				place(at.x, grid.x, s.x, s.phase_x);
 				place(at.y, grid.y, s.y, s.phase_y);
 				return s;
 			}
 
-			bool glyph_coverage(const glyph_run& run, point origin, const matrix& m, text_antialias mode, glyph_mask& out)
+			bool glyph_coverage(const glyph_run& run, point origin, const matrix& m, text_antialias mode, glyph_mask& out,
+			                    const raster::area* clip)
 			{
 				out.width = 0;
 				out.height = 0;
@@ -189,6 +193,15 @@ namespace yurba
 
 				RECT bounds{};
 				if(FAILED(analysis->GetAlphaTextureBounds(type, &bounds))) return false;
+
+				if(clip)
+				{
+					bounds.left = std::max<LONG>(bounds.left, clip->left);
+					bounds.top = std::max<LONG>(bounds.top, clip->top);
+					bounds.right = std::min<LONG>(bounds.right, clip->right);
+					bounds.bottom = std::min<LONG>(bounds.bottom, clip->bottom);
+				}
+
 				if(bounds.right <= bounds.left || bounds.bottom <= bounds.top) return true;
 
 				out.x = bounds.left;

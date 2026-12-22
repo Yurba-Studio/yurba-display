@@ -81,12 +81,14 @@ namespace yurba
 					const int w = area.right - area.left;
 					const int h = area.bottom - area.top;
 					std::vector<rgba> across(size_t(w) * (bottom - top));
+
 					for(int row = top; row < bottom; ++row)
 					{
 						const auto texel = [&](int k)
 						{
 							return px.texel(k, row);
 						};
+
 						for(int c = 0; c < w; ++c)
 							across[size_t(row - top) * w + c] = filtered(x, area.left + c + 0.5f, in.left, in.right, texel);
 					}
@@ -95,6 +97,7 @@ namespace yurba
 					out.px = std::make_shared<pixmap>(w, h, alpha::premultiplied);
 					out.x = area.left;
 					out.y = area.top;
+
 					for(int r = 0; r < h; ++r)
 					{
 						uint32_t* dst = out.px->row(r);
@@ -104,6 +107,7 @@ namespace yurba
 							{
 								return _mm_loadu_ps(&across[size_t(k - top) * w + c].r);
 							};
+
 							rgba v = filtered(y, area.top + r + 0.5f, in.top, in.bottom, texel);
 
 							// Catmull-Rom overshoots; keep the colour premultiplied

@@ -90,6 +90,7 @@ namespace yurba
 					uint32_t top = 0;
 					uint32_t right = f->width();
 					uint32_t bottom = f->height();
+
 					if(source)
 					{
 						left = static_cast<uint32_t>(source->left);
@@ -107,10 +108,12 @@ namespace yurba
 					backend& b = *m_owner;
 					dg::texture* src = b.use(f->m_texture.get());
 					const dg::box area = {left, top, 0, right - left, bottom - top, 1};
+
 					if(m_pixels)
 						b.dev->cmd().copy_texture(*m_pixels, x, y, *src, area);
 					else
 						b.dev->cmd().copy_texture(*b.use(m_texture.get(), true), x, y, *src, area);
+
 					b.give_back();
 					return true;
 				}

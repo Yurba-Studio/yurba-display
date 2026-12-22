@@ -39,7 +39,8 @@ namespace yurba
 
 				void gpu_context::draw_box_shadow(const box_shadow& s)
 				{
-					if(!usable() || s.c.a <= 0) return;
+					if(s.c.a <= 0) return;
+					if(!usable()) return refused("draw_box_shadow");
 
 					// the blur is worked out in the shadow's own space, so that space must not stretch it
 					const matrix& m = m_transform;
@@ -364,6 +365,7 @@ namespace yurba
 				{
 					const float w = static_cast<float>(b.width());
 					const float h = static_cast<float>(b.height());
+
 					instance& i = add(t, nearest, false);
 					set_rect(i, dst);
 					set_transform(i);
@@ -419,10 +421,20 @@ namespace yurba
 					flush_gpu();
 
 					filtered out;
+					bool resampled = false;
 					{
 						draw::device_lock lock;
 						std::shared_ptr<backend> be = current(m_api, m_generation);
-						if(!be || !m_filters.resample(*be, in, x, y, area, out)) return false;
+						if(!be) return false;
+
+						resampled = m_filters.resample(*be, in, x, y, area, out);
+					}
+
+					// too large for a pass: linear is better than nothing
+					if(!resampled)
+					{
+						linear_quad(b, t, dst, s, opacity, false);
+						return true;
 					}
 
 					// device pixel p reads texel p - (out.x, out.y)
@@ -449,6 +461,7 @@ namespace yurba
 
 					const uint32_t row = m_ramp_used;
 					m_ramp_rows.emplace(key, row);
+
 					std::vector<gradient_stop> sorted = stops;
 					std::stable_sort(sorted.begin(), sorted.end(),
 					                 [](const gradient_stop& a, const gradient_stop& b) { return a.offset < b.offset; });
@@ -467,11 +480,12 @@ namespace yurba
 							t[3] = s.c.a;
 							t[4] = s.offset;
 						}
+
 						m_ramp_writes.emplace_back(m_ramp_used++, std::move(texels));
 					}
+
 					return row;
 				}
-
 			} // namespace gpu_backend
 		} // namespace draw
 	} // namespace display

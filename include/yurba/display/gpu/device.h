@@ -52,8 +52,6 @@ namespace yurba
 
 			uint32_t format_bytes(format f);
 
-			// ----- resources -----
-
 			enum buffer_usage : uint32_t
 			{
 				buffer_vertex = 1,
@@ -97,7 +95,8 @@ namespace yurba
 			{
 					texture_kind kind = texture_kind::tex2d;
 					format fmt = format::rgba8_unorm;
-					uint32_t width = 0, height = 0;
+					uint32_t width = 0;
+					uint32_t height = 0;
 					uint32_t depth = 1; // layers of an array, slices of a 3D texture
 					uint32_t levels = 1;
 					uint32_t samples = 1;
@@ -168,9 +167,13 @@ namespace yurba
 
 			struct sampler_desc
 			{
-					filter min = filter::linear, mag = filter::linear, mip = filter::nearest;
+					filter min = filter::linear;
+					filter mag = filter::linear;
+					filter mip = filter::nearest;
 					bool mipmapped = false; // false: level 0 only
-					address u = address::clamp, v = address::clamp, w = address::clamp;
+					address u = address::clamp;
+					address v = address::clamp;
+					address w = address::clamp;
 					uint8_t anisotropy = 1; // above 1: anisotropic, if min, mag and mip are linear
 
 					bool operator==(const sampler_desc&) const = default;
@@ -187,8 +190,6 @@ namespace yurba
 				protected:
 					sampler_desc m_desc;
 			};
-
-			// ----- shaders and pipelines -----
 
 			// The fixed binding model all three APIs get: constant buffers in slots b0..b13, textures on units t0..t31
 			// seen by both stages, and each stage's samplers (s0..s15) each taking the sampler of a unit.
@@ -229,9 +230,12 @@ namespace yurba
 
 			struct shader_desc
 			{
-					std::vector<uint8_t> vs, ps; // DXBC for Direct3D, SPIR-V for Vulkan
+					// DXBC for Direct3D, SPIR-V for Vulkan
+					std::vector<uint8_t> vs;
+					std::vector<uint8_t> ps;
 					std::vector<shader_input> inputs;
-					stage_bindings vertex, fragment;
+					stage_bindings vertex;
+					stage_bindings fragment;
 					std::string name; // for messages
 			};
 
@@ -309,8 +313,10 @@ namespace yurba
 			struct blend_state
 			{
 					bool enabled = false;
-					blend_factor src = blend_factor::one, dst = blend_factor::zero;
-					blend_factor src_alpha = blend_factor::one, dst_alpha = blend_factor::zero;
+					blend_factor src = blend_factor::one;
+					blend_factor dst = blend_factor::zero;
+					blend_factor src_alpha = blend_factor::one;
+					blend_factor dst_alpha = blend_factor::zero;
 					blend_op op = blend_op::add;
 					bool alpha_to_coverage = false;
 
@@ -352,12 +358,14 @@ namespace yurba
 					pipeline_desc m_desc;
 			};
 
-			// ----- commands -----
-
 			struct viewport
 			{
-					float x = 0, y = 0, width = 0, height = 0;
-					float min_depth = 0, max_depth = 1;
+					float x = 0;
+					float y = 0;
+					float width = 0;
+					float height = 0;
+					float min_depth = 0;
+					float max_depth = 1;
 			};
 
 			struct targets
@@ -369,8 +377,12 @@ namespace yurba
 
 			struct box
 			{
-					uint32_t x = 0, y = 0, z = 0;
-					uint32_t width = 0, height = 0, depth = 1;
+					uint32_t x = 0;
+					uint32_t y = 0;
+					uint32_t z = 0;
+					uint32_t width = 0;
+					uint32_t height = 0;
+					uint32_t depth = 1;
 			};
 
 			// Recorded in order and run by the GPU in that order. Bindings stay until changed. A texture on a unit that
@@ -423,8 +435,6 @@ namespace yurba
 					virtual void state_changed() {}
 			};
 
-			// ----- swap chains -----
-
 			struct swap_chain_options
 			{
 					bool vsync_off_tears = true; // present(false) isn't held to the monitor's refresh rate
@@ -443,8 +453,6 @@ namespace yurba
 					virtual uint32_t width() const = 0;
 					virtual uint32_t height() const = 0;
 			};
-
-			// ----- the device -----
 
 			struct device_caps
 			{

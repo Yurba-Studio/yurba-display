@@ -59,11 +59,11 @@ namespace yurba
 					{
 						return f.Get() == k.face;
 					};
+
 					if(std::find_if(m_faces.begin(), m_faces.end(), same) == m_faces.end()) m_faces.emplace_back(k.face);
 
 					return &m_masks.emplace(k, std::move(m)).first->second;
 				}
-
 			} // namespace cpu
 		} // namespace draw
 	} // namespace display

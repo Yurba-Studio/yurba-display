@@ -165,6 +165,7 @@ namespace yurba
 					const int right = extended(x0 + 1, w, ex);
 					const int above = extended(y0, h, ey);
 					const int below = extended(y0 + 1, h, ey);
+
 					const __m128 top = lerp(texel(left, above), texel(right, above), tx);
 					const __m128 bottom = lerp(texel(left, below), texel(right, below), tx);
 					return lerp(top, bottom, ty);

@@ -74,17 +74,19 @@ namespace yurba
 				window_options opt;
 				HWND hwnd = nullptr;
 				bool transparent = false;
-				int width = 1, height = 1;
+				int width = 1;
+				int height = 1;
 				float scale = 1;
 				bool fullscreen = false;
 				// what full screen replaced, to put it back
-				LONG_PTR saved_style = 0, saved_ex_style = 0;
+				LONG_PTR saved_style = 0;
+				LONG_PTR saved_ex_style = 0;
 				RECT saved_rect{};
 				bool saved_maximized = false;
 				// on_resize() already ran during the last SetWindowPos
 				bool resized = false;
 				HMONITOR mon = nullptr;
-				// set by a message call running when this is deleted
+				// set when this is deleted, for the innermost watch
 				bool* dead = nullptr;
 				bool destroying = false;
 
@@ -98,7 +100,8 @@ namespace yurba
 				bool held = false;
 				// last position of a mouse that reports positions (remote desktop, virtual machines)
 				bool have_abs = false;
-				int abs_x = 0, abs_y = 0;
+				int abs_x = 0;
+				int abs_y = 0;
 
 				~impl()
 				{
@@ -309,12 +312,13 @@ namespace yurba
 					DeleteObject(brush);
 				}
 
-				void dpi_changed(WPARAM wp, const RECT& r)
+				void dpi_changed(WPARAM wp, const RECT& r, const bool& dead)
 				{
 					scale = HIWORD(wp) / 96.0f;
 
 					resized = false;
 					SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+					if(dead) return;
 
 					// the scale changed even if the size in pixels didn't
 					if(!resized) events->on_resize(*self, width, height, scale);
@@ -515,7 +519,7 @@ namespace yurba
 
 					case WM_DPICHANGED:
 						if(opt.popup) break; // popups are placed in pixels by the program
-						dpi_changed(wp, *(RECT*) lp);
+						dpi_changed(wp, *(RECT*) lp, dead);
 						return 0;
 
 					case WM_ENTERSIZEMOVE:
@@ -574,6 +578,28 @@ namespace yurba
 
 		namespace
 		{
+			// The window may be deleted inside a callback: whoever goes on after one has a watch of its own, and a deletion
+			// marks the watches it is nested in too.
+			struct watch
+			{
+					window::impl* w;
+					bool* outer;
+					bool dead = false;
+
+					explicit watch(window::impl* of) : w(of), outer(of->dead) { w->dead = &dead; }
+
+					~watch()
+					{
+						if(!dead)
+							w->dead = outer;
+						else if(outer)
+							*outer = true;
+					}
+
+					watch(const watch&) = delete;
+					watch& operator=(const watch&) = delete;
+			};
+
 			LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 			{
 				if(msg == WM_NCCREATE)
@@ -588,37 +614,15 @@ namespace yurba
 				auto w = (window::impl*) GetWindowLongPtrW(h, GWLP_USERDATA);
 				if(!w) return DefWindowProcW(h, msg, wp, lp);
 
-				// The window may be deleted inside a callback: each call has its own flag, and a deletion marks the calls
-				// it is nested in too.
-				bool dead = false;
-				bool* outer = w->dead;
-				w->dead = &dead;
+				watch life(w);
+				if(msg != WM_NCDESTROY) return w->proc(h, msg, wp, lp, life.dead);
 
-				LRESULT r;
-				if(msg == WM_NCDESTROY)
-				{
-					SetWindowLongPtrW(h, GWLP_USERDATA, 0);
-					bool handled = false;
-					r = w->events->on_message(*w->self, msg, wp, lp, handled);
+				SetWindowLongPtrW(h, GWLP_USERDATA, 0);
+				bool handled = false;
+				const LRESULT r = w->events->on_message(*w->self, msg, wp, lp, handled);
 
-					if(!dead) w->hwnd = nullptr;
-					if(!handled) r = DefWindowProcW(h, msg, wp, lp);
-				}
-				else
-				{
-					r = w->proc(h, msg, wp, lp, dead);
-				}
-
-				if(dead)
-				{
-					if(outer) *outer = true;
-				}
-				else
-				{
-					w->dead = outer;
-				}
-
-				return r;
+				if(!life.dead) w->hwnd = nullptr;
+				return handled ? r : DefWindowProcW(h, msg, wp, lp);
 			}
 
 			bool register_class(const window_options& o)
@@ -674,7 +678,8 @@ namespace yurba
 
 				HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
 
-				UINT dx = 96, dy = 96;
+				UINT dx = 96;
+				UINT dy = 96;
 				GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy);
 				const float s = dx / 96.0f;
 
@@ -840,6 +845,7 @@ namespace yurba
 			if(on == m->fullscreen || !m->hwnd) return;
 
 			HWND h = m->hwnd;
+			watch life(m.get());
 
 			if(on)
 			{
@@ -847,6 +853,7 @@ namespace yurba
 				// or monitor change and later restore it to the wrong place.
 				m->saved_maximized = IsZoomed(h) != FALSE;
 				if(m->saved_maximized) SendMessageW(h, WM_SYSCOMMAND, SC_RESTORE, 0);
+				if(life.dead) return;
 
 				m->saved_style = GetWindowLongPtrW(h, GWL_STYLE);
 				m->saved_ex_style = GetWindowLongPtrW(h, GWL_EXSTYLE);
@@ -859,8 +866,11 @@ namespace yurba
 
 				const LONG_PTR edges = WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE;
 
-				SetWindowLongPtrW(h, GWL_STYLE, m->saved_style & ~(WS_CAPTION | WS_THICKFRAME));
-				SetWindowLongPtrW(h, GWL_EXSTYLE, m->saved_ex_style & ~edges);
+				const LONG_PTR style = m->saved_style & ~(WS_CAPTION | WS_THICKFRAME);
+				const LONG_PTR ex_style = m->saved_ex_style & ~edges;
+
+				SetWindowLongPtrW(h, GWL_STYLE, style);
+				SetWindowLongPtrW(h, GWL_EXSTYLE, ex_style);
 
 				const RECT& r = mi.rcMonitor;
 				SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
@@ -870,17 +880,20 @@ namespace yurba
 			{
 				m->fullscreen = false;
 
-				SetWindowLongPtrW(h, GWL_STYLE, m->saved_style);
-				SetWindowLongPtrW(h, GWL_EXSTYLE, m->saved_ex_style);
+				const LONG_PTR style = m->saved_style;
+				const LONG_PTR ex_style = m->saved_ex_style;
+				const RECT r = m->saved_rect;
+				const bool maximized = m->saved_maximized;
 
-				const RECT& r = m->saved_rect;
+				SetWindowLongPtrW(h, GWL_STYLE, style);
+				SetWindowLongPtrW(h, GWL_EXSTYLE, ex_style);
 				SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
 				             SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 
-				if(m->saved_maximized) SendMessageW(h, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
+				if(maximized) SendMessageW(h, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
 			}
 
-			m->events->on_state(*this);
+			if(!life.dead) m->events->on_state(*this);
 		}
 
 		void window::set_size(int width, int height)

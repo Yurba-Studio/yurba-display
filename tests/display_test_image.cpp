@@ -28,7 +28,8 @@ void test_image()
 	image rgb = decode_image(png.data(), png.size(), pixel_format::rgb8);
 	check(rgb.pixels.size() == 12 && rgb.pixels[0] == 255 && rgb.pixels[8] == 255, "image rgb8");
 
-	uint32_t w = 0, h = 0;
+	uint32_t w = 0;
+	uint32_t h = 0;
 	check(image_size(png.data(), png.size(), w, h) && w == 2 && h == 2, "image size");
 
 	uint32_t into[4] = {};

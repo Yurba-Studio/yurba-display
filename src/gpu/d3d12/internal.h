@@ -191,6 +191,8 @@ namespace yurba
 						void invalidate();
 						void forget(const texture_impl* t);
 						void forget(const buffer_impl* b);
+						// a shader going away: its pipelines go too
+						void forget(const shader* s);
 
 					private:
 						device_impl& m_owner;
@@ -323,7 +325,9 @@ namespace yurba
 						std::vector<std::string> debug_messages() override;
 
 						ID3D12Device* dev = nullptr;
-						descriptor_pool srv_pool, rtv_pool, dsv_pool;
+						descriptor_pool srv_pool;
+						descriptor_pool rtv_pool;
+						descriptor_pool dsv_pool;
 
 						ID3D12GraphicsCommandList* list() const { return m_list.Get(); }
 
@@ -340,7 +344,7 @@ namespace yurba
 						upload take(uint64_t size, uint64_t align = 256);
 
 						// kept until the GPU is done with the frame that used it last
-						void retire(ComPtr<ID3D12Resource> r) { m_slots[m_slot].garbage.push_back(std::move(r)); }
+						void retire(ComPtr<IUnknown> r) { m_slots[m_slot].garbage.push_back(std::move(r)); }
 
 						// the GPU done with what the frame in serial recorded, sent first if it wasn't; false: the device is lost
 						bool wait_serial(uint64_t serial);
@@ -362,16 +366,29 @@ namespace yurba
 
 						bool sampler_room() const { return m_sampler_sets.size() + 2 <= k_sampler_sets; }
 
-						void clear_sampler_sets() { m_sampler_sets.clear(); }
+						// room for a draw's views and samplers (both rings start over after a wait for the GPU); a flush loses what
+						// is set on the list, so this comes before setting it
+						void make_room()
+						{
+							if(!view_room()) flush();
+
+							if(!sampler_room())
+							{
+								flush();
+								m_sampler_sets.clear();
+							}
+						}
 
 						D3D12_GPU_VIRTUAL_ADDRESS zero_vertex() const { return m_zero_vb.res ? m_zero_vb.res->GetGPUVirtualAddress() : 0; }
 
-						// The backend's own full-screen passes: pso with t0 = srv, into the targets set on the list.
+						// The backend's own full-screen passes: pso with t0 = srv, into the targets set on the list after make_room().
 						void draw_fullscreen(ID3D12PipelineState* pso, D3D12_CPU_DESCRIPTOR_HANDLE srv);
 						ComPtr<ID3D12PipelineState> internal_pipeline(const std::vector<uint8_t>& ps, DXGI_FORMAT rtv_format,
 						                                              bool write_depth);
 
-						ComPtr<ID3D12PipelineState> depth_resolve_pso, copy_pso, copy_flip_pso;
+						ComPtr<ID3D12PipelineState> depth_resolve_pso;
+						ComPtr<ID3D12PipelineState> copy_pso;
+						ComPtr<ID3D12PipelineState> copy_flip_pso;
 
 						ID3D12QueryHeap* timestamps() const { return m_timestamps.Get(); }
 
@@ -409,7 +426,7 @@ namespace yurba
 								std::vector<chunk> chunks;
 								size_t chunk = 0;
 								uint64_t used = 0;
-								std::vector<ComPtr<ID3D12Resource>> garbage;
+								std::vector<ComPtr<IUnknown>> garbage;
 						};
 
 						slot m_slots[k_max_frames];
@@ -420,9 +437,12 @@ namespace yurba
 						void begin();
 						void make_srv(texture_impl& t);
 
-						ComPtr<ID3D12DescriptorHeap> m_view_heap, m_sampler_heap;
-						UINT m_view_step = 0, m_sampler_step = 0;
-						uint32_t m_view_ring = 0, m_view_used = 0;
+						ComPtr<ID3D12DescriptorHeap> m_view_heap;
+						ComPtr<ID3D12DescriptorHeap> m_sampler_heap;
+						UINT m_view_step = 0;
+						UINT m_sampler_step = 0;
+						uint32_t m_view_ring = 0;
+						uint32_t m_view_used = 0;
 						std::unordered_map<std::string, uint32_t> m_sampler_sets;
 						D3D12_CPU_DESCRIPTOR_HANDLE m_null[5]{};
 

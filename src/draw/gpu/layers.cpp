@@ -164,6 +164,7 @@ namespace yurba
 					own.area = r;
 					own.target = m_target.get();
 					m_clips.push_back(own);
+
 					if(r.empty()) return true;
 
 					if(l.from_background)

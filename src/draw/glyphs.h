@@ -1,5 +1,7 @@
 #pragma once
 
+#include "raster.h"
+
 #include <yurba/display/draw.h>
 
 #include <dwrite_3.h>
@@ -25,8 +27,10 @@ namespace yurba
 					std::vector<uint8_t> alpha;
 			};
 
-			// the coverage DirectWrite gives in the rendering mode Direct2D picks for the face, size and transform
-			bool glyph_coverage(const glyph_run& run, point origin, const matrix& m, text_antialias mode, glyph_mask& out);
+			// The coverage DirectWrite gives in the rendering mode Direct2D picks for the face, size and transform. Only what is
+			// inside clip, if given: a long turned run's whole box can take gigabytes.
+			bool glyph_coverage(const glyph_run& run, point origin, const matrix& m, text_antialias mode, glyph_mask& out,
+			                    const raster::area* clip = nullptr);
 
 			// The places in a pixel that Direct2D puts an upright glyph at.
 			struct glyph_grid

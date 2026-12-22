@@ -76,6 +76,7 @@ namespace yurba
 							const char* v = std::getenv("YURBA_DRAW_SHADOW_CACHE");
 							return !v || *v != '0';
 						}();
+
 						return on;
 					}
 
@@ -129,6 +130,7 @@ namespace yurba
 						{
 							const auto next = std::next(it);
 							if(now - it->second.used >= unused_ms || it->second.generation != generation) drop(it);
+
 							it = next;
 						}
 					}
@@ -174,6 +176,7 @@ namespace yurba
 					{
 						bitmap_options options;
 						options.target = true;
+
 						const bitmap_ptr caster = c.create_bitmap(at.w, at.h, options);
 						const bitmap_ptr ret = c.create_bitmap(at.w, at.h, options);
 						const effect_ptr blurred = c.create_effect(effect::kind::shadow);
@@ -187,6 +190,7 @@ namespace yurba
 						c.set_transform(m);
 						c.clear({0, 0, 0, 0});
 						c.fill_path(outline.caster, paint::of({0, 0, 0, 1}));
+
 						c.set_target(ret.get());
 						// the effect reads the caster
 						c.flush();
@@ -233,6 +237,7 @@ namespace yurba
 						context* other = idle();
 						if(other) bitmap = make(*other, s, area, matrix::scale(m.m11, m.m22), at);
 						if(!bitmap) return false;
+
 						keep(std::move(key), bitmap, generation);
 					}
 

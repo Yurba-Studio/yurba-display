@@ -18,6 +18,7 @@ namespace yurba
 				std::shared_ptr<image> record(const std::function<void(context&)>& draw)
 				{
 					std::unique_ptr<context> maker = new_context({});
+
 					const auto extent = [](image& i)
 					{
 						const raster_image r = evaluate(i);
@@ -26,6 +27,7 @@ namespace yurba
 						return rect{static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.x + r.px->width()),
 						            static_cast<float>(r.y + r.px->height())};
 					};
+
 					bounds_context b(*maker, extent);
 					draw(b);
 
@@ -40,6 +42,7 @@ namespace yurba
 
 					auto px = std::make_shared<pixmap>(w, h, alpha::premultiplied);
 					std::unique_ptr<context> c = new_context({static_cast<float>(x), static_cast<float>(y)});
+
 					c->set_target(px.get());
 					c->begin_draw();
 					draw(*c);

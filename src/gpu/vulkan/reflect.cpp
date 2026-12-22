@@ -14,25 +14,47 @@ namespace yurba
 			namespace
 			{
 				// SPIR-V opcodes and decorations read here
-				constexpr uint32_t k_op_decorate = 71, k_op_member_decorate = 72, k_op_constant = 43, k_op_variable = 59;
-				constexpr uint32_t k_op_type_bool = 20, k_op_type_int = 21, k_op_type_float = 22, k_op_type_vector = 23,
-								   k_op_type_matrix = 24, k_op_type_image = 25, k_op_type_array = 28, k_op_type_struct = 30,
-								   k_op_type_pointer = 32;
-				constexpr uint32_t k_dec_array_stride = 6, k_dec_row_major = 4, k_dec_matrix_stride = 7, k_dec_builtin = 11,
-								   k_dec_location = 30, k_dec_binding = 33, k_dec_offset = 35;
-				constexpr uint32_t k_storage_uniform_constant = 0, k_storage_input = 1, k_storage_uniform = 2;
+				constexpr uint32_t k_op_decorate = 71;
+				constexpr uint32_t k_op_member_decorate = 72;
+				constexpr uint32_t k_op_constant = 43;
+				constexpr uint32_t k_op_variable = 59;
+				constexpr uint32_t k_op_type_bool = 20;
+				constexpr uint32_t k_op_type_int = 21;
+				constexpr uint32_t k_op_type_float = 22;
+				constexpr uint32_t k_op_type_vector = 23;
+				constexpr uint32_t k_op_type_matrix = 24;
+				constexpr uint32_t k_op_type_image = 25;
+				constexpr uint32_t k_op_type_array = 28;
+				constexpr uint32_t k_op_type_struct = 30;
+				constexpr uint32_t k_op_type_pointer = 32;
+				constexpr uint32_t k_dec_array_stride = 6;
+				constexpr uint32_t k_dec_row_major = 4;
+				constexpr uint32_t k_dec_matrix_stride = 7;
+				constexpr uint32_t k_dec_builtin = 11;
+				constexpr uint32_t k_dec_location = 30;
+				constexpr uint32_t k_dec_binding = 33;
+				constexpr uint32_t k_dec_offset = 35;
+				constexpr uint32_t k_storage_uniform_constant = 0;
+				constexpr uint32_t k_storage_input = 1;
+				constexpr uint32_t k_storage_uniform = 2;
 
 				struct spirv_module
 				{
 						std::map<uint32_t, std::vector<uint32_t>> types; // id -> [opcode, operands after the result id...]
-						std::map<uint32_t, uint32_t> constants, binding, location, array_stride;
+						std::map<uint32_t, uint32_t> constants;
+						std::map<uint32_t, uint32_t> binding;
+						std::map<uint32_t, uint32_t> location;
+						std::map<uint32_t, uint32_t> array_stride;
 						std::set<uint32_t> builtin;
-						std::map<std::pair<uint32_t, uint32_t>, uint32_t> member_offset, matrix_stride;
+						std::map<std::pair<uint32_t, uint32_t>, uint32_t> member_offset;
+						std::map<std::pair<uint32_t, uint32_t>, uint32_t> matrix_stride;
 						std::set<std::pair<uint32_t, uint32_t>> row_major;
 
 						struct variable
 						{
-								uint32_t id, type, storage;
+								uint32_t id;
+								uint32_t type;
+								uint32_t storage;
 						};
 
 						std::vector<variable> variables;
@@ -126,7 +148,8 @@ namespace yurba
 
 					for(size_t i = 5; i < w.size();)
 					{
-						const uint32_t count = w[i] >> 16, op = w[i] & 0xFFFF;
+						const uint32_t count = w[i] >> 16;
+						const uint32_t op = w[i] & 0xFFFF;
 						if(count == 0 || i + count > w.size())
 						{
 							error = "broken SPIR-V";
@@ -187,13 +210,12 @@ namespace yurba
 
 					if(!t || (*t)[0] != k_op_type_image || t->size() < 6) return texture_shape::tex2d;
 
-					const uint32_t dim = (*t)[2], arrayed = (*t)[4], ms = (*t)[5];
+					const uint32_t dim = (*t)[2];
+					const uint32_t arrayed = (*t)[4];
+					const uint32_t ms = (*t)[5];
 					if(dim == 2) return texture_shape::tex3d;
-
 					if(dim == 3) return texture_shape::cube;
-
 					if(ms) return texture_shape::tex2d_ms;
-
 					return arrayed ? texture_shape::tex2d_array : texture_shape::tex2d;
 				}
 			} // namespace

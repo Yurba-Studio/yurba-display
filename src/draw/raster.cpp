@@ -18,6 +18,20 @@ namespace yurba
 					// device pixels a flattened curve may stray from the true one
 					constexpr float k_tolerance = 0.1f;
 
+					// how far from the target a point can be: past it the coverage's arithmetic overflows
+					constexpr float k_far = 1e9f;
+
+					// NaN ends up far away too
+					point within_reach(point p)
+					{
+						const auto limited = [](float v)
+						{
+							return v > -k_far ? std::min(v, k_far) : -k_far;
+						};
+
+						return {limited(p.x), limited(p.y)};
+					}
+
 					float scale_of(const matrix& m)
 					{
 						return std::sqrt(std::abs(m.m11 * m.m22 - m.m12 * m.m21));
@@ -33,7 +47,7 @@ namespace yurba
 							{
 								close();
 
-								m_start = m_m.apply(p);
+								m_start = within_reach(m_m.apply(p));
 								m_at = m_start;
 								m_open = true;
 							}
@@ -140,6 +154,8 @@ namespace yurba
 						private:
 							void to(point p)
 							{
+								p = within_reach(p);
+
 								// a level line adds nothing to any row
 								if(p.y != m_at.y) m_out.push_back({m_at.x, m_at.y, p.x, p.y});
 
@@ -313,7 +329,6 @@ namespace yurba
 						rule = k.rule;
 						return true;
 					}
-
 				} // namespace
 
 				bool flatten(const path& p, const matrix& m, std::vector<line>& out, fill_rule& rule)

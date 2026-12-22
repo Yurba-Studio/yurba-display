@@ -32,6 +32,7 @@ namespace yurba
 							const color c = own ? color{own->r, own->g, own->b, own->a * solid.a} : solid;
 							draw_glyphs(at, part, own ? paint::of(c) : p, c);
 						};
+
 						if(color_layers(run, origin, layer)) return;
 					}
 
@@ -94,8 +95,9 @@ namespace yurba
 				// turned text: the run's coverage made for this transform, through the strip texture
 				bool gpu_context::mask_glyphs(point origin, const glyph_run& run, const paint& p)
 				{
+					const raster::area shown = clip_area();
 					glyph_mask g;
-					if(!glyph_coverage(run, origin, m_transform, m_text_antialias, g)) return false;
+					if(!glyph_coverage(run, origin, m_transform, m_text_antialias, g, &shown)) return false;
 
 					matrix to_shape = m_transform;
 					if(!to_shape.invert()) return true;
@@ -103,7 +105,7 @@ namespace yurba
 					const int bytes = g.cleartype ? 3 : 1;
 					const int piece = k_strip_width / bytes;
 					const uint32_t flags = k_glyph | k_glyph_strip | (g.cleartype ? k_glyph_cleartype : 0);
-					const raster::area shown = clip_area();
+
 					for(int y = 0; y < g.height; y += raster::k_rows)
 						for(int x = 0; x < g.width; x += piece)
 						{
@@ -111,12 +113,9 @@ namespace yurba
 							const int rows = std::min(raster::k_rows, g.height - y);
 							const int left = g.x + x;
 							const int top = g.y + y;
-							const bool outside =
-								left >= shown.right || top >= shown.bottom || left + w <= shown.left || top + rows <= shown.top;
-							if(outside) continue;
-
 							const rect r = {static_cast<float>(left), static_cast<float>(top), static_cast<float>(left + w),
 							                static_cast<float>(top + rows)};
+
 							const uint8_t* from = &g.alpha[(size_t(y) * g.width + x) * bytes];
 							instance& in = add_band(from, size_t(g.width) * bytes, w * bytes, rows, r, paint_texture(p).get());
 							in.s[1] = static_cast<float>(flags | set_paint(in, p, &to_shape));
@@ -145,6 +144,7 @@ namespace yurba
 							x += rtl ? -run.offsets[i].advance : run.offsets[i].advance;
 							y -= run.offsets[i].ascender;
 						}
+
 						pen += advance;
 
 						glyph_atlas::key& k = m_glyph_keys[i];
@@ -169,6 +169,7 @@ namespace yurba
 						if(!b) return false;
 
 						if(!b->atlas) b->atlas = std::make_shared<glyph_atlas>(*b);
+
 						// a run larger than the atlas
 						if(!b->atlas->find(m_glyph_keys, m_glyph_entries)) return false;
 

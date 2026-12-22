@@ -35,7 +35,6 @@ namespace yurba
 				void commands_impl::invalidate()
 				{
 					m_rendering = false;
-					m_transfer = false;
 					m_last_pipeline = VK_NULL_HANDLE;
 					m_viewport_dirty = true;
 					m_last_scissor = {{-1, -1}, {0, 0}};
@@ -67,6 +66,11 @@ namespace yurba
 						if(s.buffer == b) s = {};
 
 					if(m_index == b) m_index = nullptr;
+				}
+
+				void commands_impl::forget(const shader* s)
+				{
+					if(m_pipeline && m_pipeline->desc().program == s) m_pipeline = nullptr;
 				}
 
 				void commands_impl::set_targets(const targets& t)
@@ -115,6 +119,7 @@ namespace yurba
 						return;
 					}
 
+					size = std::min(size, k_max_constants); // a shader sees no more
 					c.bytes.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + size);
 					constants_at(slot, 0);
 				}
@@ -157,8 +162,6 @@ namespace yurba
 					m_units[unit] = {const_cast<texture_impl*>(static_cast<const texture_impl*>(t)), static_cast<const sampler_impl*>(s)};
 				}
 
-				// ----- recording -----
-
 				void commands_impl::full_barrier()
 				{
 					VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -183,6 +186,7 @@ namespace yurba
 
 					full_barrier();
 					m_transfer = true;
+					++m_stretch;
 				}
 
 				void commands_impl::transition(image& i, VkImageLayout layout)
@@ -282,7 +286,8 @@ namespace yurba
 					depth_info.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 					depth_info.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 
-					uint32_t width = 0, height = 0;
+					uint32_t width = 0;
+					uint32_t height = 0;
 					target_size(width, height);
 
 					VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
@@ -304,14 +309,16 @@ namespace yurba
 					if(!p || !p->handle) return false;
 
 					const auto* program = static_cast<const shader_impl*>(p->desc().program);
-					uint32_t width = 0, height = 0;
+					uint32_t width = 0;
+					uint32_t height = 0;
 					if(!program || !target_size(width, height) || m_viewport.width <= 0.0f || m_viewport.height <= 0.0f) return false;
 
 					// (Vulkan always scissors: off is the whole target)
 					VkRect2D rect{{0, 0}, {width, height}};
 					if(p->desc().scissor)
 					{
-						const LONG l = std::max<LONG>(m_scissor.left, 0), t = std::max<LONG>(m_scissor.top, 0);
+						const LONG l = std::max<LONG>(m_scissor.left, 0);
+						const LONG t = std::max<LONG>(m_scissor.top, 0);
 						const LONG r = std::min<LONG>(m_scissor.right, static_cast<LONG>(width));
 						const LONG b = std::min<LONG>(m_scissor.bottom, static_cast<LONG>(height));
 
@@ -372,7 +379,9 @@ namespace yurba
 					VkDescriptorImageInfo images[k_texture_units * 2]{};
 					VkWriteDescriptorSet writes[k_constant_slots + k_texture_units * 2]{};
 					uint64_t tokens[(k_constant_slots + k_texture_units * 2) * 2 + 1];
-					size_t token_count = 0, buffer_count = 0, image_count = 0;
+					size_t token_count = 0;
+					size_t buffer_count = 0;
+					size_t image_count = 0;
 
 					tokens[token_count++] = token(program->set);
 
@@ -499,13 +508,15 @@ namespace yurba
 
 				void commands_impl::clear(const float color[4], float depth, const RECT* rect)
 				{
-					uint32_t width = 0, height = 0;
+					uint32_t width = 0;
+					uint32_t height = 0;
 					if(!target_size(width, height)) return;
 
 					VkRect2D r{{0, 0}, {width, height}};
 					if(rect)
 					{
-						const LONG l = std::max<LONG>(rect->left, 0), t = std::max<LONG>(rect->top, 0);
+						const LONG l = std::max<LONG>(rect->left, 0);
+						const LONG t = std::max<LONG>(rect->top, 0);
 						const LONG rr = std::min<LONG>(rect->right, static_cast<LONG>(width));
 						const LONG bb = std::min<LONG>(rect->bottom, static_cast<LONG>(height));
 						if(rr <= l || bb <= t) return;
@@ -551,6 +562,19 @@ namespace yurba
 
 					begin_transfer();
 
+					// copies between two barriers run in any order: one more where they meet
+					const VkDeviceSize end = offset + size;
+					if(impl.stretch == m_stretch && offset < impl.written_to && end > impl.written_from)
+					{
+						full_barrier();
+						++m_stretch;
+					}
+
+					const bool more = impl.stretch == m_stretch;
+					impl.written_from = more ? std::min<VkDeviceSize>(impl.written_from, offset) : offset;
+					impl.written_to = more ? std::max(impl.written_to, end) : end;
+					impl.stretch = m_stretch;
+
 					const VkBufferCopy region{up.offset, offset, size};
 					vkCmdCopyBuffer(m_owner.cmd_buffer(), up.buffer, impl.b.handle, 1, &region);
 				}
@@ -594,6 +618,7 @@ namespace yurba
 				{
 					auto& to = static_cast<texture_impl&>(dst);
 					auto& from = static_cast<texture_impl&>(src);
+
 					begin_transfer();
 
 					if(to.img.layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) full_barrier();
@@ -638,11 +663,14 @@ namespace yurba
 				{
 					auto& to = static_cast<texture_impl&>(dst);
 					auto& from = static_cast<texture_impl&>(src);
-					const uint32_t width = dst.desc().width, height = dst.desc().height;
+					const uint32_t width = dst.desc().width;
+					const uint32_t height = dst.desc().height;
 
 					if(!from.depth())
 					{
 						begin_transfer();
+
+						if(to.img.layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) full_barrier();
 						transition(from.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 						transition(to.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
@@ -727,10 +755,11 @@ namespace yurba
 
 					m_owner.flush();
 
-					std::memcpy(out, readback.mem.mapped, static_cast<size_t>(size));
+					const bool ok = !m_owner.lost();
+					if(ok) std::memcpy(out, readback.mem.mapped, static_cast<size_t>(size));
 
 					m_owner.retire(readback);
-					return true;
+					return ok;
 				}
 
 				void commands_impl::timer_begin(int id)

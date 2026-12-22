@@ -18,6 +18,7 @@ namespace yurba
 				{
 					for(const auto& e : list)
 						if(std::strcmp(e.extensionName, name) == 0) return true;
+
 					return false;
 				}
 

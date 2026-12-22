@@ -90,6 +90,7 @@ namespace yurba
 					{
 						const float margin = 3 * s.sigma + 1;
 						const rect& r = s.inset ? s.box.r : s.shape.r;
+
 						add({r.left - margin, r.top - margin, r.right + margin, r.bottom + margin}, 0);
 					}
 
@@ -123,6 +124,7 @@ namespace yurba
 
 						const point at = offset ? *offset : point{};
 						rect area = {at.x + own.left, at.y + own.top, at.x + own.right, at.y + own.bottom};
+
 						if(source)
 						{
 							area.left = std::max(area.left, at.x + source->left);

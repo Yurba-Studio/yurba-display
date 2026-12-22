@@ -97,7 +97,8 @@ namespace yurba
 					return nullptr;
 				}
 
-				UINT w = 0, h = 0;
+				UINT w = 0;
+				UINT h = 0;
 				converter->GetSize(&w, &h);
 				width = w;
 				height = h;
@@ -149,7 +150,8 @@ namespace yurba
 
 		bool decode_image_to(const void* data, size_t size, pixel_format format, const image_target& target, const decode_options& options)
 		{
-			uint32_t w = 0, h = 0;
+			uint32_t w = 0;
+			uint32_t h = 0;
 			ComPtr<IWICBitmapSource> source = open(data, size, format, w, h);
 			if(!source) return false;
 
@@ -204,6 +206,7 @@ namespace yurba
 		                  image_container container, std::string& out, float quality)
 		{
 			out.clear();
+
 			IWICImagingFactory* factory = thread_factory();
 			if(!factory || !pixels || !width || !height || format == pixel_format::gray16) return false;
 
@@ -228,21 +231,33 @@ namespace yurba
 
 				for(uint32_t x = 0; x < width; x++)
 				{
-					uint8_t b, g, r, a;
+					uint8_t b;
+					uint8_t g;
+					uint8_t r;
+					uint8_t a;
 					if(format == pixel_format::rgb8)
 					{
 						const uint8_t* s = row + x * 3;
-						r = s[0], g = s[1], b = s[2], a = 255;
+						r = s[0];
+						g = s[1];
+						b = s[2];
+						a = 255;
 					}
 					else if(format == pixel_format::rgba8)
 					{
 						const uint8_t* s = row + x * 4;
-						r = s[0], g = s[1], b = s[2], a = s[3];
+						r = s[0];
+						g = s[1];
+						b = s[2];
+						a = s[3];
 					}
 					else
 					{
 						const uint8_t* s = row + x * 4;
-						b = s[0], g = s[1], r = s[2], a = s[3];
+						b = s[0];
+						g = s[1];
+						r = s[2];
+						a = s[3];
 					}
 
 					const bool premultiplied = format == pixel_format::pbgra8;
@@ -253,7 +268,9 @@ namespace yurba
 						{
 							return premultiplied ? c : static_cast<uint8_t>((c * a + 127) / 255);
 						};
-						d[0] = over_black(b), d[1] = over_black(g), d[2] = over_black(r);
+						d[0] = over_black(b);
+						d[1] = over_black(g);
+						d[2] = over_black(r);
 						continue;
 					}
 
@@ -263,10 +280,15 @@ namespace yurba
 						{
 							return a ? static_cast<uint8_t>(std::min(255u, (c * 255u + a / 2) / a)) : uint8_t(0);
 						};
-						b = straight(b), g = straight(g), r = straight(r);
+						b = straight(b);
+						g = straight(g);
+						r = straight(r);
 					}
 
-					d[0] = b, d[1] = g, d[2] = r, d[3] = a;
+					d[0] = b;
+					d[1] = g;
+					d[2] = r;
+					d[3] = a;
 				}
 			}
 
@@ -288,18 +310,22 @@ namespace yurba
 			{
 				PROPBAG2 option = {};
 				option.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+
 				VARIANT v;
 				VariantInit(&v);
 				v.vt = VT_R4;
 				v.fltVal = std::clamp(quality, 0.0f, 1.0f);
+
 				props->Write(1, &option, &v);
 			}
 
 			if(FAILED(frame->Initialize(props.Get()))) return false;
 
 			frame->SetSize(width, height);
+
 			WICPixelFormatGUID wf = gray ? GUID_WICPixelFormat8bppGray : jpeg ? GUID_WICPixelFormat24bppBGR : GUID_WICPixelFormat32bppBGRA;
 			frame->SetPixelFormat(&wf);
+
 			if(FAILED(frame->WritePixels(height, static_cast<UINT>(out_stride), static_cast<UINT>(buf.size()), buf.data()))) return false;
 
 			if(FAILED(frame->Commit()) || FAILED(encoder->Commit())) return false;
@@ -309,6 +335,7 @@ namespace yurba
 
 			STATSTG st = {};
 			stream->Stat(&st, STATFLAG_NONAME);
+
 			if(const char* p = static_cast<const char*>(GlobalLock(mem)))
 			{
 				out.assign(p, static_cast<size_t>(st.cbSize.QuadPart));

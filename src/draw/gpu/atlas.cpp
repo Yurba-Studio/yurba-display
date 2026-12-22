@@ -49,8 +49,10 @@ namespace yurba
 						p.grayscale_contrast = params->GetGrayscaleEnhancedContrast();
 
 						const int index = std::clamp(static_cast<int>(params->GetGamma() * 10.0f + 0.5f), 10, 22) - 10;
+
 						for(int k = 0; k < 4; ++k)
 							p.gamma_curve[k] = k_gamma_curves[index][k];
+
 						return p;
 					}
 
@@ -82,10 +84,12 @@ namespace yurba
 					std::memcpy(&em, &k.em, 4);
 					std::memcpy(&sx, &k.sx, 4);
 					std::memcpy(&sy, &k.sy, 4);
+
 					size_t h = reinterpret_cast<size_t>(k.face);
 					for(uint64_t v : {uint64_t(em), uint64_t(sx), uint64_t(sy),
 					                  uint64_t(k.glyph) | uint64_t(k.phase_x) << 16 | uint64_t(k.phase_y) << 32 | uint64_t(k.m) << 24})
 						h = (h ^ v) * 0x100000001b3ull;
+
 					return h;
 				}
 
@@ -159,6 +163,7 @@ namespace yurba
 						// the phase in device pixels: DirectWrite takes the origin through the transform
 						const matrix at = {
 							k.sx, 0, 0, k.sy, static_cast<float>(k.phase_x) / k_phase_units, static_cast<float>(k.phase_y) / k_phase_units};
+
 						glyph_mask g;
 						if(!glyph_coverage(run, {}, at, antialias_of(k.m), g)) return false;
 
@@ -211,6 +216,7 @@ namespace yurba
 
 					const dg::box box = {static_cast<uint32_t>(e.x), static_cast<uint32_t>(e.y), 0,
 					                     static_cast<uint32_t>(e.w), static_cast<uint32_t>(e.h), 1};
+
 					draw::device_lock lock;
 					m_owner.dev->cmd().write_texture(m_texture->get(), 0, 0, box, texels.data(), box.width * 4);
 				}

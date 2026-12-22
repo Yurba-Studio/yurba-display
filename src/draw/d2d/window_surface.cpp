@@ -80,6 +80,7 @@ namespace yurba
 
 				ID2D1DeviceContext5* dc = g.thread_context();
 				if(!dc) return false;
+
 				if(m_frame && width == m_width && height == m_height) return true;
 
 				ComPtr<ID2D1Bitmap1> frame = make_frame(dc, width, height);
@@ -228,12 +229,14 @@ namespace yurba
 				const bool wrong_size = m_stretch ? m_swap_width != m_width || m_swap_height != m_height
 				                                  : m_swap_width < m_width || m_swap_height < m_height ||
 				                                        m_swap_width > m_width + 2 * margin || m_swap_height > m_height + 2 * margin;
+
 				if(wrong_size)
 				{
 					UINT new_width = m_width + margin;
 					UINT new_height = m_height + margin;
 
 					if(!m_stretch) d3d11::fit_swap_size(m_hwnd, m_width, m_height, new_width, new_height);
+
 					if(!m_swap->resize((int) new_width, (int) new_height))
 					{
 						m_swap.reset();
@@ -299,6 +302,7 @@ namespace yurba
 
 				auto presented = m_swap->present(0);
 				if(presented != present_result::ok) log_failure("Present", E_FAIL);
+
 				if(presented == present_result::lost)
 				{
 					shared::get().device_lost(m_generation);

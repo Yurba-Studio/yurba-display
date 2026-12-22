@@ -33,8 +33,7 @@ namespace yurba
 							non_local = info.CurrentUsage;
 					}
 
-					// Contexts drawing through display::gpu; GDI device contexts and memory go to the
-					// cpu backend.
+					// Contexts drawing through display::gpu; GDI device contexts and memory go to the cpu backend.
 					class gpu_device : public device
 					{
 						public:
@@ -83,6 +82,7 @@ namespace yurba
 								thread_local std::unique_ptr<gpu_context> by_api[3];
 								std::unique_ptr<gpu_context>& c = by_api[static_cast<size_t>(m_api)];
 								if(!c || c->generation() != shared::get().generation()) c = std::make_unique<gpu_context>(m_api);
+
 								return *c;
 							}
 

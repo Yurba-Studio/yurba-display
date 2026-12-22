@@ -50,6 +50,7 @@ namespace yurba
 								if(inside && m_left >= b.left && m_right <= b.right) return m_image.px->row(y - b.top) + (m_left - b.left);
 
 								std::fill(m_copy.begin(), m_copy.end(), 0);
+
 								const int from = std::max(m_left, b.left);
 								const int to = std::min(m_right, b.right);
 								if(inside && to > from)
@@ -80,6 +81,7 @@ namespace yurba
 							uint32_t* to = out.px->row(y);
 							uint32_t last = from[0];
 							uint32_t result = store(f(load(last)));
+
 							for(uint32_t x = 0; x < in.px->width(); ++x)
 							{
 								if(from[x] != last)
@@ -105,11 +107,13 @@ namespace yurba
 						row_reader first(a, area.left, area.right);
 						row_reader second(b, area.left, area.right);
 						const int w = area.right - area.left;
+
 						for(int y = area.top; y < area.bottom; ++y)
 						{
 							const uint32_t* p = first.row(y);
 							const uint32_t* q = second.row(y);
 							uint32_t* to = out.px->row(y - area.top);
+
 							for(int x = 0; x < w; ++x)
 								to[x] = store(f(load(p[x]), load(q[x])));
 						}
@@ -144,6 +148,7 @@ namespace yurba
 						{
 							return _mm_add_ps(a, _mm_mul_ps(_mm_sub_ps(b, a), t));
 						};
+
 						return mix(mix(at(r, x, y), at(r, x + 1, y), wx), mix(at(r, x, y + 1), at(r, x + 1, y + 1), wx), wy);
 					}
 
@@ -216,6 +221,7 @@ namespace yurba
 						const float lum = luminosity(r, g, b);
 						const float lo = std::min({r, g, b});
 						const float hi = std::max({r, g, b});
+
 						if(lo < 0)
 						{
 							r = lum + (r - lum) * lum / (lum - lo);
@@ -268,6 +274,7 @@ namespace yurba
 						float r = 0;
 						float g = 0;
 						float b = 0;
+
 						switch(mode)
 						{
 						case blend_mode::hue:
@@ -300,6 +307,7 @@ namespace yurba
 						case blend_mode::lighter_color:
 						{
 							const bool source = (luminosity(sr, sg, sb) < luminosity(dr, dg, db)) == (mode == blend_mode::darker_color);
+
 							r = source ? sr : dr;
 							g = source ? sg : dg;
 							b = source ? sb : db;
@@ -326,6 +334,7 @@ namespace yurba
 							__m128i* at = reinterpret_cast<__m128i*>(p + i);
 							const __m128i a = _mm_loadu_si128(at);
 							const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i + step));
+
 							_mm_storeu_si128(at, largest ? _mm_max_epu8(a, b) : _mm_min_epu8(a, b));
 						}
 
@@ -445,6 +454,7 @@ namespace yurba
 							const point p = back.apply({x + 0.5f, y + 0.5f});
 							const __m128 c = nearest ? at(source, static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)))
 							                         : bilinear(source, p);
+
 							out.px->row(y - b.top)[x - b.left] = store(c);
 						}
 					}
@@ -525,11 +535,13 @@ namespace yurba
 					row_reader pixels(source, area.left, area.right);
 					row_reader masks(mask, area.left, area.right);
 					const int w = area.right - area.left;
+
 					for(int y = area.top; y < area.bottom; ++y)
 					{
 						const uint32_t* p = pixels.row(y);
 						const uint32_t* q = masks.row(y);
 						uint32_t* to = out.px->row(y - area.top);
+
 						int x = 0;
 						for(; x + 4 <= w; x += 4)
 						{
@@ -555,6 +567,7 @@ namespace yurba
 					const __m128 k2 = _mm_set1_ps(k[1]);
 					const __m128 k3 = _mm_set1_ps(k[2]);
 					const __m128 k4 = _mm_set1_ps(k[3]);
+
 					const auto mix = [&](__m128 p, __m128 q)
 					{
 						const __m128 both = _mm_add_ps(_mm_mul_ps(_mm_mul_ps(p, q), k1), k4);
@@ -592,6 +605,7 @@ namespace yurba
 							const __m128 dest = _mm_mul_ps(q, alphas(p));
 							return _mm_add_ps(apart(p, q), dark ? _mm_min_ps(source, dest) : _mm_max_ps(source, dest));
 						};
+
 						return combined(s, d, area, f);
 					}
 					default:
@@ -606,6 +620,7 @@ namespace yurba
 							const rgba c = blend(mode, source, dest);
 							return _mm_loadu_ps(&c.r);
 						};
+
 						return combined(s, d, area, f);
 					}
 					}
@@ -624,6 +639,7 @@ namespace yurba
 
 					const int w = area.right - area.left;
 					std::vector<rgba> colors(w);
+
 					for(size_t i = 0; i < inputs.size(); ++i)
 					{
 						row_reader reader(inputs[i], area.left, area.right);
@@ -631,6 +647,7 @@ namespace yurba
 						{
 							const uint32_t* from = reader.row(y);
 							uint32_t* to = out.px->row(y - area.top);
+
 							if(i == 0)
 							{
 								std::copy_n(from, w, to);

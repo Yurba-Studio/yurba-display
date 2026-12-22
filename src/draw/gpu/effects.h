@@ -6,6 +6,7 @@
 #include <map>
 #include <functional>
 #include <memory>
+#include <unordered_set>
 #include <vector>
 
 namespace yurba
@@ -98,7 +99,7 @@ namespace yurba
 				{
 					public:
 						// why the graph can't run on the GPU: an input isn't there or is target, or a step has no pass; null when it can
-						static const char* refusal(const gpu_effect& e, gpu_texture* target);
+						const char* refusal(const gpu_effect& e, gpu_texture* target);
 
 						// with the device lock held and no batch pending
 						bool run(backend& b, const gpu_effect& e, filtered& out);
@@ -125,6 +126,7 @@ namespace yurba
 						void clear();
 
 					private:
+						const char* refused_input(const gpu_effect& e, gpu_texture* target);
 						bool on_device(backend& b, const std::function<bool()>& work);
 						bool evaluate(const gpu_effect& e, filtered& out);
 						bool step(const gpu_effect& e, const filtered& a, filtered& out);
@@ -143,6 +145,8 @@ namespace yurba
 						std::vector<texture_ptr> m_busy;
 						// what each effect gave in this run: a graph may read an effect twice
 						std::map<const gpu_effect*, filtered> m_done;
+						// what refusal() has looked at
+						std::unordered_set<const gpu_effect*> m_checked;
 				};
 			} // namespace gpu_backend
 		} // namespace draw

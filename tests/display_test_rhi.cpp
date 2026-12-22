@@ -30,7 +30,8 @@ namespace
 
 	std::vector<uint8_t> hlsl(const char* source, const char* target)
 	{
-		Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
+		Microsoft::WRL::ComPtr<ID3DBlob> code;
+		Microsoft::WRL::ComPtr<ID3DBlob> errors;
 		if(FAILED(D3DCompile(source, std::strlen(source), nullptr, nullptr, nullptr, "main", target, 0, 0, &code, &errors)))
 		{
 			if(errors) std::printf("%s\n", static_cast<const char*>(errors->GetBufferPointer()));
@@ -67,8 +68,13 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 
 	struct vertex
 	{
-			float x, y, z;
-			float r, g, b, a;
+			float x;
+			float y;
+			float z;
+			float r;
+			float g;
+			float b;
+			float a;
 	};
 
 	uint32_t pixel(gpu::commands& c, gpu::texture& t, uint32_t x, uint32_t y)
@@ -86,6 +92,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		d3d11::device::options o;
 		o.adapter_luid = dev.adapter_luid();
 		auto d3d = d3d11::device::create(o);
+
 		ComPtr<ID3D11Device5> d5;
 		ComPtr<ID3D11DeviceContext4> ctx;
 		if(!d3d || FAILED(d3d->d3d()->QueryInterface(IID_PPV_ARGS(&d5))) || FAILED(d3d->context()->QueryInterface(IID_PPV_ARGS(&ctx))))
@@ -102,10 +109,12 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		uint32_t px[16];
 		std::fill(px, px + 16, 0xff102030u);
 		const D3D11_SUBRESOURCE_DATA init{px, 16, 0};
+
 		ComPtr<ID3D11Texture2D> tex;
 		ComPtr<ID3D11Fence> f;
 		ComPtr<IDXGIResource1> res;
-		HANDLE tex_handle = nullptr, fence_handle = nullptr;
+		HANDLE tex_handle = nullptr;
+		HANDLE fence_handle = nullptr;
 		check(
 			SUCCEEDED(d5->CreateTexture2D(&t, &init, &tex)) && SUCCEEDED(tex.As(&res)) &&
 				SUCCEEDED(res->CreateSharedHandle(nullptr, DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, nullptr, &tex_handle)) &&
@@ -118,10 +127,13 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		td.fmt = gpu::format::bgra8_unorm;
 		td.width = td.height = 4;
 		td.usage = gpu::texture_sampled | gpu::texture_render_target;
+
 		auto opened = dev.open_texture(tex_handle, td);
 		auto fence = dev.open_fence(fence_handle);
+
 		CloseHandle(tex_handle);
 		CloseHandle(fence_handle);
+
 		check(opened && fence, "open_texture, open_fence");
 		if(!opened || !fence) return;
 
@@ -134,14 +146,17 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		to.color[0] = {opened.get()};
 		to.count = 1;
 		dev.cmd().set_targets(to);
+
 		const float red[4] = {1, 0, 0, 1};
 		dev.cmd().clear(red, 1.0f, nullptr);
+
 		dev.release(*opened, *fence, 2);
 		ctx->Wait(f.Get(), 2);
 
 		t.BindFlags = t.MiscFlags = 0;
 		t.Usage = D3D11_USAGE_STAGING;
 		t.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+
 		ComPtr<ID3D11Texture2D> staging;
 		d5->CreateTexture2D(&t, nullptr, &staging);
 		ctx->CopyResource(staging.Get(), tex.Get());
@@ -154,11 +169,187 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		dev.acquire(*opened, *fence, 2);
 		dev.release(*opened, *fence, 3, false);
 		dev.next_frame();
+
 		ComPtr<ID3D11Fence> seen = f;
 		for(int i = 0; i < 200 && seen->GetCompletedValue() < 3; ++i)
 			Sleep(5);
 
 		check(seen->GetCompletedValue() == 3 && fence->value() == 3, "released with the frame");
+	}
+
+	// things written again or let go while draws with them are on their way, on a device with the least room for a frame
+	void changing_things(gpu::api a)
+	{
+		const bool vulkan = a == gpu::api::vulkan;
+		gpu::device_options o;
+		o.frame_draws = 1;
+		auto dev = gpu::device::create(a, o);
+		if(!dev) return check(false, "a device with little room");
+
+		gpu::commands& c = dev->cmd();
+
+		gpu::texture_desc td;
+		td.width = td.height = 4;
+		td.usage = gpu::texture_sampled | gpu::texture_render_target;
+		auto target = dev->create_texture(td);
+
+		gpu::shader_desc sd;
+		sd.vs = vulkan ? spirv(k_solid_vs_spirv) : hlsl(k_solid_vs, "vs_5_0");
+		sd.ps = vulkan ? spirv(k_solid_ps_spirv) : hlsl(k_solid_ps, "ps_5_0");
+		sd.inputs = {{0, "POSITION", 0, 0}, {1, "COLOR", 0, 1}};
+		sd.fragment.constants = {2};
+		sd.fragment.constant_sizes = {16};
+
+		std::string error;
+		auto solid = dev->create_shader(sd, error);
+
+		const vertex blue[3] = {{-1, -1, 0.5f, 0, 0, 1, 1}, {-1, 3, 0.5f, 0, 0, 1, 1}, {3, -1, 0.5f, 0, 0, 1, 1}};
+		const vertex green[3] = {{-1, -1, 0.5f, 0, 1, 0, 1}, {-1, 3, 0.5f, 0, 1, 0, 1}, {3, -1, 0.5f, 0, 1, 0, 1}};
+		auto vb = dev->create_buffer({sizeof(blue), gpu::buffer_vertex}, blue);
+		if(!target || !solid || !vb) return check(false, "a target, a shader and a buffer");
+
+		gpu::pipeline_desc pd;
+		pd.program = solid.get();
+		pd.streams = {{sizeof(vertex), false, {{0, gpu::format::rgb32_float, 0}, {1, gpu::format::rgba32_float, 12}}}};
+		pd.targets[0] = gpu::format::rgba8_unorm;
+		pd.target_count = 1;
+
+		gpu::targets tg;
+		tg.color[0] = {target.get()};
+		tg.count = 1;
+
+		const float full[4] = {1, 1, 1, 1};
+
+		c.set_targets(tg);
+		c.set_viewport({0, 0, 4, 4});
+		c.set_pipeline(dev->get_pipeline(pd));
+		c.set_vertex_buffer(0, vb.get());
+		c.set_constants(2, full, sizeof(full));
+
+		// the same bytes twice, then a part of them
+		c.write_buffer(*vb, 0, blue, sizeof(blue));
+		c.write_buffer(*vb, 0, green, sizeof(green));
+		c.write_buffer(*vb, sizeof(vertex), &green[1], sizeof(vertex));
+		c.draw(3);
+		check(pixel(c, *target, 1, 1) == 0xff00ff00u, "the last write to a buffer stays");
+
+		// written in one submission, read in the next
+		c.write_buffer(*vb, 0, blue, sizeof(blue));
+		dev->submit();
+		dev->next_frame();
+		c.draw(3);
+		check(pixel(c, *target, 1, 1) == 0xffff0000u, "a buffer written before a submit");
+
+		// a buffer let go while it is set, on a stream the pipeline doesn't read
+		auto gone = dev->create_buffer({sizeof(green), gpu::buffer_vertex}, green);
+		c.set_vertex_buffer(1, gone.get());
+		c.write_buffer(*vb, 0, green, sizeof(green));
+		c.draw(3);
+		gone.reset();
+		c.state_changed();
+		c.draw(3);
+		check(pixel(c, *target, 1, 1) == 0xff00ff00u, "a draw after a set buffer was let go");
+
+		// a shader let go right after a draw, and one whose pipeline was refused
+		auto second = dev->create_shader(sd, error);
+		gpu::shader_desc wrong_d = sd;
+		wrong_d.inputs[1].semantic = "NOTHING";
+		auto wrong = dev->create_shader(wrong_d, error);
+		if(!second || !wrong) return check(false, "more shaders");
+
+		gpu::pipeline_desc other = pd;
+		other.program = wrong.get();
+		const gpu::pipeline* refused = dev->get_pipeline(other);
+		// (Vulkan goes by location, not by name)
+		if(!vulkan) check(refused == nullptr, "a pipeline without an input's name is refused");
+		dev->debug_messages();
+
+		other.program = second.get();
+		c.write_buffer(*vb, 0, blue, sizeof(blue));
+		c.set_pipeline(dev->get_pipeline(other));
+		c.draw(3);
+		dev->forget_shader(second.get());
+		second.reset();
+		dev->forget_shader(wrong.get());
+		wrong.reset();
+
+		// nothing is set to draw with
+		c.draw(3);
+		check(pixel(c, *target, 1, 1) == 0xffff0000u, "a draw whose shader was let go");
+
+		c.write_buffer(*vb, 0, green, sizeof(green));
+		c.set_pipeline(dev->get_pipeline(pd));
+		c.draw(3);
+		check(pixel(c, *target, 1, 1) == 0xff00ff00u, "the other shaders stay");
+
+		// the backend's own passes in a frame with any number of draws before them
+		const uint32_t samples = dev->max_samples(gpu::format::d32_float, 4);
+		if(samples >= 2)
+		{
+			gpu::texture_desc dd;
+			dd.width = dd.height = 4;
+			dd.fmt = gpu::format::d32_float;
+			dd.usage = gpu::texture_depth | gpu::texture_sampled;
+			auto plain = dev->create_texture(dd);
+			dd.samples = samples;
+			auto sampled = dev->create_texture(dd);
+
+			gpu::shader_desc read_d = sd;
+			read_d.ps = vulkan ? spirv(k_sample_ps_spirv) : hlsl(k_sample_ps, "ps_5_0");
+			read_d.fragment = {};
+			read_d.fragment.textures = {3};
+			read_d.fragment.texture_shapes = {gpu::texture_shape::tex2d};
+			read_d.fragment.sampler_units = {3};
+			auto read = dev->create_shader(read_d, error);
+
+			const uint32_t dot = 0xffffffffu;
+			gpu::texture_desc pixel;
+			pixel.width = pixel.height = 1;
+
+			std::unique_ptr<gpu::texture> pictures[2] = {dev->create_texture(pixel, &dot, 4), dev->create_texture(pixel, &dot, 4)};
+			if(!plain || !sampled || !read || !pictures[0] || !pictures[1]) return check(false, "depth textures and pictures");
+
+			gpu::pipeline_desc reading = pd;
+			reading.program = read.get();
+			const gpu::pipeline* reading_p = dev->get_pipeline(reading);
+
+			bool right = true;
+			for(uint32_t draws = 60; draws <= 68; ++draws)
+			{
+				gpu::targets only_depth;
+				only_depth.depth = {sampled.get()};
+				const float z = draws / 128.0f;
+				c.set_targets(only_depth);
+				c.clear(full, z);
+				dev->submit();
+				dev->next_frame();
+
+				c.set_targets(tg);
+				c.set_pipeline(reading_p);
+				for(uint32_t i = 0; i < draws; ++i)
+				{
+					c.set_texture(3, pictures[i % 2].get(), dev->get_sampler({}));
+					c.draw(3);
+				}
+
+				c.resolve(*plain, *sampled);
+				float got = 0;
+				right = c.read_texture(*plain, 0, {1, 1, 0, 1, 1, 1}, &got) && got == z && right;
+			}
+
+			check(right, "a depth resolve wherever the frame's room ends");
+		}
+
+		dev->wait_idle();
+		bool clean = !dev->lost();
+		for(const std::string& m : dev->debug_messages())
+			if(m.starts_with("error:"))
+			{
+				std::printf("  %s\n", m.c_str());
+				clean = false;
+			}
+
+		check(clean, "changing things leaves no errors");
 	}
 
 	void run(gpu::api a)
@@ -169,6 +360,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		if(!dev) return;
 
 		check(dev->kind() == a && dev->native() && dev->adapter_luid() != 0 && !dev->adapter_name().empty(), "device parts");
+
 		gpu::commands& c = dev->cmd();
 
 		gpu::texture_desc td;
@@ -182,6 +374,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		tg.color[0] = {target.get()};
 		tg.count = 1;
 		c.set_targets(tg);
+
 		const float red[4] = {1, 0, 0, 1};
 		c.clear(red, 1.0f);
 		check(pixel(c, *target, 0, 0) == 0xff0000ffu && pixel(c, *target, 3, 3) == 0xff0000ffu, "clear");
@@ -200,6 +393,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		sd.inputs = {{0, "POSITION", 0, 0}, {1, "COLOR", 0, 1}};
 		sd.fragment.constants = {2};
 		sd.fragment.constant_sizes = {16};
+
 		std::string error;
 		auto solid = dev->create_shader(sd, error);
 		check(solid != nullptr, "shader");
@@ -215,6 +409,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		pd.streams = {{sizeof(vertex), false, {{0, gpu::format::rgb32_float, 0}, {1, gpu::format::rgba32_float, 12}}}};
 		pd.targets[0] = gpu::format::rgba8_unorm;
 		pd.target_count = 1;
+
 		const gpu::pipeline* solid_p = dev->get_pipeline(pd);
 		check(solid_p && dev->get_pipeline(pd) == solid_p, "pipeline, kept");
 
@@ -230,6 +425,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		const float half[4] = {1, 1, 1, 0.5f};
 		c.set_constants(2, half, sizeof(half));
 		c.draw(3);
+
 		const uint32_t halved = pixel(c, *target, 0, 0);
 		check(halved >> 24 >= 0x7e && halved >> 24 <= 0x81 && (halved & 0xff0000) == 0xff0000, "constants");
 
@@ -248,6 +444,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		c.set_pipeline(dev->get_pipeline(blended));
 		c.set_constants(2, half, sizeof(half));
 		c.draw(3);
+
 		const uint32_t mixed = pixel(c, *target, 1, 1);
 		check(((mixed >> 16) & 0xff) >= 0x7e && ((mixed >> 16) & 0xff) <= 0x81 && (mixed & 0xffff) == 0, "blend");
 
@@ -268,10 +465,12 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 			tested.depth_test = tested.depth_write = true;
 			tested.depth_format = gpu::format::d32_float;
 			c.set_pipeline(dev->get_pipeline(tested));
+
 			const float only_green[4] = {0, 1, 0, 1};
 			const vertex far_tri[3] = {{-1, -1, 0.7f, 1, 1, 1, 1}, {-1, 3, 0.7f, 1, 1, 1, 1}, {3, -1, 0.7f, 1, 1, 1, 1}};
 			auto far_vb = dev->create_buffer({sizeof(far_tri), gpu::buffer_vertex}, far_tri);
 			const vertex near_tri[3] = {{-1, -1, 0.5f, 1, 1, 1, 1}, {-1, 3, 0.5f, 1, 1, 1, 1}, {3, -1, 0.5f, 1, 1, 1, 1}};
+
 			c.write_buffer(*vb, 0, near_tri, sizeof(near_tri));
 			c.set_vertex_buffer(0, vb.get());
 			c.set_constants(2, only_green, sizeof(only_green));
@@ -293,9 +492,11 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		// sampling: a 2x2 picture on unit 3, its sampler from slot 0
 		gpu::texture_desc pic_d;
 		pic_d.width = pic_d.height = 2;
+
 		auto pic = dev->create_texture(pic_d);
 		const uint32_t pic_pixels[4] = {0xff123456u, 0xff000000u, 0xff000000u, 0xff000000u};
 		c.write_texture(*pic, 0, 0, {0, 0, 0, 2, 2, 1}, pic_pixels, 8);
+
 		gpu::shader_desc sampled_d = sd;
 		sampled_d.ps = vulkan ? spirv(k_sample_ps_spirv) : hlsl(k_sample_ps, "ps_5_0");
 		sampled_d.fragment = {};
@@ -303,10 +504,13 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		sampled_d.fragment.texture_shapes = {gpu::texture_shape::tex2d};
 		sampled_d.fragment.sampler_units = {3};
 		auto sampled = dev->create_shader(sampled_d, error);
+
 		gpu::pipeline_desc sp = pd;
 		sp.program = sampled.get();
+
 		gpu::sampler_desc nearest;
 		nearest.min = nearest.mag = gpu::filter::nearest;
+
 		c.set_pipeline(dev->get_pipeline(sp));
 		c.set_vertex_buffer(0, vb.get());
 		c.set_texture(3, pic.get(), dev->get_sampler(nearest));
@@ -334,6 +538,7 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 			ms.samples = samples;
 			ms.usage = gpu::texture_render_target;
 			auto ms_target = dev->create_texture(ms);
+
 			gpu::targets mt;
 			mt.color[0] = {ms_target.get()};
 			mt.count = 1;
@@ -367,11 +572,14 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 		{
 			gpu::texture_desc cd = td;
 			cd.width = cd.height = 4;
+
 			auto from = dev->create_texture(cd);
 			auto to = dev->create_texture(cd);
+
 			uint32_t px[16];
 			for(uint32_t i = 0; i < 16; ++i)
 				px[i] = 0xff000000u + i;
+
 			const uint32_t none[16] = {};
 			c.write_texture(*from, 0, 0, {0, 0, 0, 4, 4, 1}, px, 16);
 			c.write_texture(*to, 0, 0, {0, 0, 0, 4, 4, 1}, none, 16);
@@ -385,12 +593,14 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 				c.copy_texture(*back, 1, 1, *from, {0, 0, 0, 3, 3, 1});
 				uint32_t pitch = 0;
 				const uint8_t* p = back->map(pitch);
+
 				const auto at = [&](uint32_t x, uint32_t y)
 				{
 					uint32_t v = 0;
 					std::memcpy(&v, p + y * pitch + x * 4, 4);
 					return v;
 				};
+
 				check(p && at(1, 1) == px[0] && at(3, 3) == px[10], "readback");
 				if(p) back->unmap();
 			}
@@ -431,6 +641,8 @@ float4 main(float4 pos : SV_Position, float4 col : COLOR) : SV_Target { return t
 
 		dev->wait_idle();
 		check(!dev->lost(), "not lost");
+
+		changing_things(a);
 	}
 } // namespace
 

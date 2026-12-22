@@ -147,11 +147,13 @@ namespace yurba
 
 					dg::pipeline_desc pd;
 					pd.program = program.get();
+
 					dg::vertex_stream vs;
 					vs.stride = sizeof(instance);
 					vs.per_instance = true;
 					for(uint32_t i = 0; i < k_attributes; ++i)
 						vs.attributes.push_back({i, dg::format::rgba32_float, i * 16});
+
 					pd.streams = {vs};
 					pd.prim = dg::topology::triangle_strip;
 					pd.targets[0] = dg::format::bgra8_unorm;
@@ -185,6 +187,7 @@ namespace yurba
 					linear = dev->get_sampler(smp);
 					smp.min = smp.mag = dg::filter::nearest;
 					nearest = dev->get_sampler(smp);
+
 					return over && copy && add && min && max && mask && make_plain() && make_filter();
 				}
 
@@ -235,6 +238,7 @@ namespace yurba
 					pd.blend.src = pd.blend.src_alpha = dg::blend_factor::one;
 					pd.blend.dst = pd.blend.dst_alpha = dg::blend_factor::inv_src_alpha;
 					plain_over = dev->get_pipeline(pd);
+
 					return plain_over && plain_copy;
 				}
 
@@ -242,6 +246,7 @@ namespace yurba
 				{
 					dg::shader_desc sd;
 					set_code(sd, *dev, k_filter_vs, k_filter_ps, k_filter_vs_spirv, k_filter_ps_spirv);
+
 					sd.vertex.constants = {0};
 					sd.vertex.constant_sizes = {sizeof(filter_pass)};
 					sd.fragment.constants = {0};
@@ -261,6 +266,7 @@ namespace yurba
 					pd.targets[0] = dg::format::bgra8_unorm;
 					pd.target_count = 1;
 					filter = dev->get_pipeline(pd);
+
 					return filter != nullptr;
 				}
 
@@ -364,6 +370,7 @@ namespace yurba
 							g_host->warp = made->warp();
 							shared::get().prefer_adapter(g_host->luid);
 						}
+
 						g_host->dev = std::move(made);
 						g_hosted = hosted;
 

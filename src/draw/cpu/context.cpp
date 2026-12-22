@@ -50,6 +50,7 @@ namespace yurba
 							matrix paint_to_device;
 							rect content;
 							rect clip;
+							size_t clips = 0; // how many clips were there before it
 					};
 
 					class cpu_context : public context
@@ -182,10 +183,12 @@ namespace yurba
 								{
 									draw_glyphs(at, run, p, p.c);
 								};
+
 								const auto lines = [&](const rect& r)
 								{
 									fill_rect(r, p);
 								};
+
 								layout_runs(layout, origin, glyphs, lines);
 							}
 
@@ -300,11 +303,13 @@ namespace yurba
 							{
 								auto px = std::make_shared<pixmap>(width, height, alpha::premultiplied);
 								std::unique_ptr<context> c = new_context({});
+
 								c->set_target(px.get());
 								c->begin_draw();
 								draw(*c);
 								c->end_draw();
 								c->set_target(nullptr);
+
 								return px;
 							}
 
@@ -324,14 +329,19 @@ namespace yurba
 							void update_clip()
 							{
 								m_clip = rect::infinite();
-								for(const clip_entry& c : m_clips)
+								const size_t below = m_layers.empty() ? 0 : m_layers.back().clips;
+								for(size_t i = 0; i < m_clips.size(); ++i)
 								{
-									if(c.layer) continue;
+									if(m_clips[i].layer) continue;
 
-									m_clip.left = std::max(m_clip.left, c.area.left);
-									m_clip.top = std::max(m_clip.top, c.area.top);
-									m_clip.right = std::min(m_clip.right, c.area.right);
-									m_clip.bottom = std::min(m_clip.bottom, c.area.bottom);
+									// the clips around a layer cover part of a pixel once, when the layer is blended
+									rect area = m_clips[i].area;
+									if(i < below) area = raster::to_rect(raster::outward(area));
+
+									m_clip.left = std::max(m_clip.left, area.left);
+									m_clip.top = std::max(m_clip.top, area.top);
+									m_clip.right = std::min(m_clip.right, area.right);
+									m_clip.bottom = std::min(m_clip.bottom, area.bottom);
 								}
 							}
 
@@ -346,6 +356,7 @@ namespace yurba
 								a.top = std::max(a.top, static_cast<int>(std::floor(std::max(m_clip.top, -1e9f))));
 								a.right = std::min(a.right, static_cast<int>(std::ceil(std::min(m_clip.right, 1e9f))));
 								a.bottom = std::min(a.bottom, static_cast<int>(std::ceil(std::min(m_clip.bottom, 1e9f))));
+
 								if(a.right < a.left) a.right = a.left;
 								if(a.bottom < a.top) a.bottom = a.top;
 								return a;
@@ -380,6 +391,7 @@ namespace yurba
 								const float cy = span_cover(y + 0.5f, m_clip.top, m_clip.bottom);
 								const bool open = cy >= 1 && m_clip.left <= from && m_clip.right >= to;
 								const bool plain = open && !whole && m_blend == primitive_blend::source_over;
+
 								if(plain && sh.solid())
 								{
 									blend_solid(dst, n, sh.color(), alpha);
@@ -388,6 +400,7 @@ namespace yurba
 
 								m_colors.resize(n);
 								sh.row(from, y, n, m_colors.data());
+
 								if(plain)
 								{
 									blend_over(dst, n, m_colors.data(), alpha);
@@ -518,6 +531,7 @@ namespace yurba
 						const bool over = mode == composite::source_over && px.alpha_mode() == alpha::premultiplied;
 						const bool moved = whole_move(to_pixels, dx, dy);
 						const interpolation sampling = filter == interpolation::nearest ? filter : interpolation::linear;
+
 						if(over && !moved)
 						{
 							fill_lines(shader(px, to_pixels, sampling, opacity), rule, false);
@@ -575,6 +589,7 @@ namespace yurba
 						{
 							const float cy = span_cover(y + 0.5f, m_clip.top, m_clip.bottom);
 							const float* covered = &at(a.left, y);
+
 							for(int i = 0; i < n; ++i)
 								m_cover[i] = covered[i] * cy * columns[i];
 
@@ -652,6 +667,7 @@ namespace yurba
 
 							const float cy = span_cover(py + 0.5f, m_clip.top, m_clip.bottom);
 							uint32_t* dst = t->row(py);
+
 							for(int x = 0; x < g.width; ++x)
 							{
 								const int px = ox + g.x + x;
@@ -666,6 +682,7 @@ namespace yurba
 								const float luma = 0.30f * c.r + 0.59f * c.g + 0.11f * c.b;
 								const float contrast = base_contrast * std::clamp(3 - 4 * luma, 0.0f, 1.0f);
 								const float clip = cy * span_cover(px + 0.5f, m_clip.left, m_clip.right);
+
 								if(!g.cleartype)
 								{
 									const float v = g.alpha[size_t(y) * g.width + x] / 255.0f;
@@ -674,7 +691,8 @@ namespace yurba
 									const float intensity = 0.25f * c.r + 0.5f * c.g + 0.25f * c.b;
 									const float k = gamma(enhance(v, contrast), intensity) * c.a * clip;
 									const rgba s = {c.r * k, c.g * k, c.b * k, k};
-									blend_row(&dst[px], 1, &s, &clip, primitive_blend::source_over);
+									const float whole = 1; // the clip is in k
+									blend_row(&dst[px], 1, &s, &whole, primitive_blend::source_over);
 									continue;
 								}
 
@@ -708,6 +726,7 @@ namespace yurba
 								const color c = own ? color{own->r, own->g, own->b, own->a * solid.a} : solid;
 								draw_glyphs(at, part, own ? paint::of(c) : p, c);
 							};
+
 							if(color_layers(run, origin, layer)) return;
 						}
 
@@ -724,6 +743,7 @@ namespace yurba
 						{
 							glyph_positions(origin, run);
 							const glyph_grid grid = glyph_grid_of(m_text_antialias, run.face, run.em, m.m11, m.m22);
+
 							for(uint32_t i = 0; i < run.count; ++i)
 							{
 								const point at = m_glyph_at[i];
@@ -746,8 +766,9 @@ namespace yurba
 							return;
 						}
 
+						const raster::area shown = clip_area();
 						glyph_mask g;
-						if(glyph_coverage(run, origin, m, m_text_antialias, g)) draw_mask(g, 0, 0, sh);
+						if(glyph_coverage(run, origin, m, m_text_antialias, g, &shown)) draw_mask(g, 0, 0, sh);
 					}
 
 					void cpu_context::draw_box_shadow(const box_shadow& s)
@@ -781,6 +802,7 @@ namespace yurba
 
 						const rgba col = premultiplied(s.c, 1);
 						const float pixel = 1 / sx;
+
 						for(int y = y0; y < y1; ++y)
 						{
 							const float cy = span_cover(y + 0.5f, m_clip.top, m_clip.bottom);
@@ -805,6 +827,7 @@ namespace yurba
 							int nu = 1;
 							int nv = 1;
 							mesh_grid(patch, m_transform, nu, nv);
+
 							for(int j = 0; j < nv; ++j)
 								for(int i = 0; i < nu; ++i)
 								{
@@ -832,6 +855,7 @@ namespace yurba
 						e.clip = m_clip;
 						const bool content_set = l.content.left > -FLT_MAX;
 						e.content = content_set ? m_transform.bounds(l.content) : rect::infinite();
+
 						if(l.mask)
 						{
 							e.mask = *l.mask;
@@ -859,7 +883,9 @@ namespace yurba
 							e.touched = {0, 0, static_cast<int>(below->width()), static_cast<int>(below->height())};
 						}
 
+						e.clips = m_clips.size();
 						m_layers.push_back(std::move(e));
+						update_clip();
 					}
 
 					void cpu_context::pop_layer()
@@ -868,6 +894,7 @@ namespace yurba
 
 						layer_entry e = std::move(m_layers.back());
 						m_layers.pop_back();
+						update_clip();
 						blend_layer(e);
 
 						for(int y = e.touched.top; y < e.touched.bottom; ++y)
@@ -894,6 +921,7 @@ namespace yurba
 						pixmap& dst = *e.below;
 						const rect shown = {std::max(e.content.left, e.clip.left), std::max(e.content.top, e.clip.top),
 						                    std::min(e.content.right, e.clip.right), std::min(e.content.bottom, e.clip.bottom)};
+
 						const raster::area whole = {0, 0, static_cast<int>(dst.width()), static_cast<int>(dst.height())};
 						e.touched = intersect(e.touched, whole);
 						const raster::area a = intersect(e.touched, raster::outward(shown));
@@ -920,6 +948,7 @@ namespace yurba
 						if(e.has_mask)
 						{
 							std::vector<float> mask(keep.size(), 0.0f);
+
 							m_lines.clear();
 							fill_rule rule = fill_rule::nonzero;
 							if(raster::flatten(e.mask, e.mask_to_device, m_lines, rule))

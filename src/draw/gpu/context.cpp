@@ -107,6 +107,7 @@ namespace yurba
 						area = {std::max(area.left, std::round(r->left)), std::max(area.top, std::round(r->top)),
 						        std::min(area.right, std::round(r->right)), std::min(area.bottom, std::round(r->bottom))};
 					}
+
 					if(area.empty()) return;
 
 					// whole pixels: the copy pass replaces what is there, so an edge can't be partly covered
@@ -126,6 +127,7 @@ namespace yurba
 					rect d = m_transform.bounds(r);
 
 					if(aliased) d = {std::round(d.left), std::round(d.top), std::round(d.right), std::round(d.bottom)};
+
 					if(const rect* o = current_clip())
 					{
 						d = {std::max(d.left, o->left), std::max(d.top, o->top), std::min(d.right, o->right),
@@ -227,6 +229,7 @@ namespace yurba
 					{
 						if(it->target == m_target.get()) return &it->area;
 					}
+
 					return nullptr;
 				}
 
@@ -262,6 +265,7 @@ namespace yurba
 					}
 
 					++m_runs.back().count;
+
 					instance& i = m_batch.emplace_back();
 					std::memset(&i, 0, sizeof(i));
 
@@ -335,6 +339,7 @@ namespace yurba
 					{
 						m_ramp.reset();
 						m_ramp_owner = owner;
+
 						dg::texture_desc rd;
 						rd.fmt = dg::format::rgba32_float;
 						rd.width = k_ramp_width;
@@ -359,8 +364,10 @@ namespace yurba
 					if(b.strips && strip_rows > 0)
 						cmd.write_texture(*b.strips, 0, 0, {0, 0, 0, k_strip_width, static_cast<uint32_t>(strip_rows), 1},
 						                  m_strip_pixels.data(), k_strip_width);
+
 					for(const auto& [row, pixels] : m_ramp_writes)
 						if(m_ramp) cmd.write_texture(*m_ramp, 0, 0, {0, row, 0, k_ramp_width, 1, 1}, pixels.data(), k_ramp_width * 16);
+
 					m_ramp_writes.clear();
 
 					// shared textures are taken before anything is recorded with them
@@ -383,14 +390,17 @@ namespace yurba
 						t.color[0].tex = target;
 						t.count = 1;
 						cmd.set_targets(t);
+
 						const float w = static_cast<float>(target->desc().width);
 						const float h = static_cast<float>(target->desc().height);
 						cmd.set_viewport({0, 0, w, h, 0, 1});
+
 						const text_params& tp = system_text_params();
 						float frame[12] = {w, h, tp.cleartype_contrast, tp.grayscale_contrast};
 						std::memcpy(&frame[4], tp.gamma_curve, sizeof(tp.gamma_curve));
 						const uint32_t blend = shader_blend(m_blend);
 						std::memcpy(&frame[8], &blend, sizeof(blend));
+
 						cmd.set_constants(0, frame, sizeof(frame));
 						cmd.set_vertex_buffer(0, b.instances.get());
 						cmd.set_texture(1, m_ramp.get(), nullptr);
@@ -411,7 +421,6 @@ namespace yurba
 
 					b.worked(static_cast<uint32_t>(m_planned_runs.size()), bytes + uint64_t(k_strip_width) * strip_rows);
 				}
-
 			} // namespace gpu_backend
 		} // namespace draw
 	} // namespace display

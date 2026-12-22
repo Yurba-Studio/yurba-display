@@ -20,7 +20,8 @@ namespace yurba
 					bool composition_tried = false;
 					uint64_t luid = 0;
 					bool warp = false;
-					std::function<void()> enter, leave;
+					std::function<void()> enter;
+					std::function<void()> leave;
 
 					// What create() and adopt() share once d3d is set.
 					bool finish(UINT latency)

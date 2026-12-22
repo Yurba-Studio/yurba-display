@@ -19,7 +19,8 @@ namespace yurba
 					ComPtr<ID3D12DescriptorHeap> rtv_heap;
 					UINT rtv_size = 0;
 					std::vector<ComPtr<ID3D12Resource>> buffers;
-					int width = 1, height = 1;
+					int width = 1;
+					int height = 1;
 					UINT count = 3;
 					UINT flags = 0;
 					bool tearing = false;

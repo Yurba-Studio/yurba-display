@@ -25,15 +25,18 @@ namespace yurba
 				class buffer_impl : public buffer
 				{
 					public:
-						buffer_impl(const buffer_desc& d, ComPtr<ID3D11Buffer> b)
+						buffer_impl(device_impl& owner, const buffer_desc& d, ComPtr<ID3D11Buffer> b)
+							: m_owner(owner), m_buffer(std::move(b))
 						{
 							m_desc = d;
-							m_buffer = std::move(b);
 						}
+
+						~buffer_impl() override;
 
 						ID3D11Buffer* get() const { return m_buffer.Get(); }
 
 					private:
+						device_impl& m_owner;
 						ComPtr<ID3D11Buffer> m_buffer;
 				};
 
@@ -160,6 +163,9 @@ namespace yurba
 						void invalidate();
 						// a texture going away: off the units and targets
 						void forget(const texture_impl* t);
+						void forget(const buffer_impl* b);
+						// a shader going away: its pipelines go too
+						void forget(const shader* s);
 
 					private:
 						device_impl& m_owner;
@@ -291,10 +297,15 @@ namespace yurba
 
 						// the backend's own passes: a triangle over the viewport, uv (0, 0) at its top-left
 						ComPtr<ID3D11VertexShader> fullscreen_vs;
-						ComPtr<ID3D11PixelShader> clear_ps, depth_resolve_ps, copy_ps, copy_flip_ps;
+						ComPtr<ID3D11PixelShader> clear_ps;
+						ComPtr<ID3D11PixelShader> depth_resolve_ps;
+						ComPtr<ID3D11PixelShader> copy_ps;
+						ComPtr<ID3D11PixelShader> copy_flip_ps;
 						ComPtr<ID3D11Buffer> clear_cb;
-						ComPtr<ID3D11RasterizerState> plain_rs, scissor_rs;
-						ComPtr<ID3D11DepthStencilState> always_ds, off_ds;
+						ComPtr<ID3D11RasterizerState> plain_rs;
+						ComPtr<ID3D11RasterizerState> scissor_rs;
+						ComPtr<ID3D11DepthStencilState> always_ds;
+						ComPtr<ID3D11DepthStencilState> off_ds;
 						ComPtr<ID3D11BlendState> opaque_bs;
 						ComPtr<ID3D11Buffer> zero_vb;
 

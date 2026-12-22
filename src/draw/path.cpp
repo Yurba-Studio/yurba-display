@@ -51,6 +51,7 @@ namespace yurba
 					s.p[0] = {x, y};
 					f.segments.push_back(s);
 				};
+
 				const auto arc = [&](float x, float y, size radii)
 				{
 					if(radii.width <= 0) return;

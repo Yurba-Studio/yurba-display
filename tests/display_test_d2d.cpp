@@ -79,7 +79,8 @@ namespace
 		check(fresh && g.generation_of(fresh) == g.generation(), "d2d thread context remade");
 		check(g.d3d_device() && g.d3d_device().Get() != before.Get(), "d2d new D3D11 device");
 
-		uint64_t local = 0, non_local = 0;
+		uint64_t local = 0;
+		uint64_t non_local = 0;
 		g.gpu_memory(local, non_local);
 		check(local + non_local > 0 || g.is_warp(), "d2d GPU memory");
 
@@ -134,6 +135,7 @@ namespace
 
 		check(native && native->GetPixelSize().width == 8 && s.slot.view, "d2d video_bitmap keeps its view");
 		check(native && draw::d2d::native(*draw::video_bitmap(*c, s)) == native, "d2d video_bitmap reuses the view");
+
 		s.slot.generation = gen + 1;
 		check(!draw::video_bitmap(*c, s), "d2d video_bitmap: none for another generation");
 		s.slot.generation = gen;
@@ -219,7 +221,10 @@ namespace
 		if(dc) dc->Clear(D2D1::ColorF(1, 1, 1, 1));
 		check(dc && s.end_draw() && s.present(), "d2d surface presents on the new device");
 
-		uint32_t need_w = 100, need_h = 100, bw = 1u << 20, bh = 1u << 20;
+		uint32_t need_w = 100;
+		uint32_t need_h = 100;
+		uint32_t bw = 1u << 20;
+		uint32_t bh = 1u << 20;
 
 		yurba::display::d3d11::fit_swap_size(w->hwnd(), need_w, need_h, bw, bh);
 

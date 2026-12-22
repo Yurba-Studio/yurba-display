@@ -86,6 +86,7 @@ namespace yurba
 						rect r = m.bounds({i.rect[0] - w, i.rect[1] - w, i.rect[2] + w, i.rect[3] + w});
 						r = {r.left - 1, r.top - 1, r.right + 1, r.bottom + 1};
 						r = common(common(r, clip_of(i)), target);
+
 						return {std::floor(r.left), std::floor(r.top), std::ceil(r.right), std::ceil(r.bottom)};
 					}
 
@@ -219,6 +220,7 @@ namespace yurba
 						const run& r = m_runs[k];
 						const bool over = r.blend == blending::over && m_blend != primitive_blend::copy;
 						const bool copy = r.blend == blending::copy || (r.blend == blending::over && m_blend == primitive_blend::copy);
+
 						for(uint32_t n = r.first + r.count; n-- > r.first;)
 						{
 							instance i = m_batch[n];
@@ -229,6 +231,7 @@ namespace yurba
 							{
 								return c.left <= at.left && c.top <= at.top && c.right >= at.right && c.bottom >= at.bottom;
 							};
+
 							if(at.empty() || std::any_of(covers.begin(), covers.end(), hides))
 							{
 								m_hidden[n] = 1;
@@ -242,6 +245,7 @@ namespace yurba
 								float most = 0;
 								for(const rect& c : covers)
 									most = std::max(most, size_of(common(c, at)));
+
 								log->drawn += size_of(at);
 								log->hidden += most;
 							}
@@ -256,6 +260,7 @@ namespace yurba
 
 							const auto least = std::min_element(covers.begin(), covers.end(),
 							                                    [](const rect& a, const rect& b) { return size_of(a) < size_of(b); });
+
 							if(size_of(*least) < size_of(at)) *least = at;
 						}
 					}

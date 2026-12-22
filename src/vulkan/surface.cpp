@@ -46,12 +46,16 @@ namespace yurba
 					std::vector<VkImage> images;
 					std::vector<VkImageView> views;
 					// one ready semaphore per image; acquire semaphores go round a ring one longer than the images
-					std::vector<VkSemaphore> acquired, ready;
+					std::vector<VkSemaphore> acquired;
+					std::vector<VkSemaphore> ready;
 					uint32_t next_acquired = 0;
 					uint32_t current = UINT32_MAX;
-					int want_w = 1, want_h = 1;
-					int width = 0, height = 0;
-					bool vsync = true, made_vsync = true;
+					int want_w = 1;
+					int want_h = 1;
+					int width = 0;
+					int height = 0;
+					bool vsync = true;
+					bool made_vsync = true;
 					// remake the swap chain at the next acquire()
 					bool stale = false;
 					uint32_t generation = 0;
@@ -72,6 +76,7 @@ namespace yurba
 
 						for(VkSemaphore s : acquired)
 							f->vkDestroySemaphore(vk(), s, nullptr);
+
 						for(VkSemaphore s : ready)
 							f->vkDestroySemaphore(vk(), s, nullptr);
 
@@ -110,6 +115,7 @@ namespace yurba
 					{
 						uint32_t n = 0;
 						f->vkGetPhysicalDeviceSurfaceFormatsKHR(dev->physical(), surf, &n, nullptr);
+
 						std::vector<VkSurfaceFormatKHR> formats(n);
 						f->vkGetPhysicalDeviceSurfaceFormatsKHR(dev->physical(), surf, &n, formats.data());
 
@@ -119,6 +125,7 @@ namespace yurba
 						{
 							for(const auto& fmt : formats)
 								if(fmt.format == want && fmt.colorSpace == in) return &fmt;
+
 							return nullptr;
 						};
 
@@ -353,6 +360,7 @@ namespace yurba
 
 					if(r == VK_TIMEOUT || r == VK_NOT_READY) return frame_result::skip;
 					if(r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return m->failure(r);
+
 					// suboptimal still shows; the swap chain is remade next time
 					if(r == VK_SUBOPTIMAL_KHR) m->stale = true;
 
@@ -361,6 +369,7 @@ namespace yurba
 					out = {index, m->images[index], m->views[index], s, m->ready[index]};
 					return frame_result::ok;
 				}
+
 				return frame_result::skip;
 			}
 
