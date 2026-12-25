@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <map>
+#include <mutex>
 #include <string>
 
 namespace yurba
@@ -288,8 +289,15 @@ namespace yurba
 
 					class d2d_context;
 
-					// the contexts between begin_draw() and end_draw() on this thread
-					thread_local std::vector<d2d_context*> t_drawing;
+					// The contexts between begin_draw() and end_draw() that a thread began. Another thread may end one:
+					// a canvas is drawn on by the thread that reads its commands and shown by the one that paints.
+					struct drawing_contexts
+					{
+							std::mutex lock;
+							std::vector<d2d_context*> list;
+					};
+
+					thread_local const std::shared_ptr<drawing_contexts> t_drawing = std::make_shared<drawing_contexts>();
 
 					class d2d_context : public context
 					{
@@ -340,15 +348,22 @@ namespace yurba
 							void started()
 							{
 								next_batch();
-								if(!m_drawing) t_drawing.push_back(this);
-								m_drawing = true;
+								if(m_drawing_on) return;
+
+								m_drawing_on = t_drawing;
+								std::lock_guard<std::mutex> guard(m_drawing_on->lock);
+								m_drawing_on->list.push_back(this);
 							}
 
 							void stopped()
 							{
-								// a context outliving its thread must not touch the thread's list
-								if(m_drawing) std::erase(t_drawing, this);
-								m_drawing = false;
+								if(!m_drawing_on) return;
+
+								{
+									std::lock_guard<std::mutex> guard(m_drawing_on->lock);
+									std::erase(m_drawing_on->list, this);
+								}
+								m_drawing_on.reset();
 							}
 
 							// a target set on the device context itself
@@ -801,7 +816,7 @@ namespace yurba
 							ComPtr<ID2D1DeviceContext5> m_dc;
 							uint64_t m_generation = 0;
 							uint64_t m_batch = 0;
-							bool m_drawing = false;
+							std::shared_ptr<drawing_contexts> m_drawing_on; // between begin_draw() and end_draw()
 							std::shared_ptr<image_use> m_target;
 							// bounds of the clips and layers pushed, each within the one before, in the target's pixels
 							std::vector<rect> m_clips;
@@ -863,7 +878,8 @@ namespace yurba
 
 					void flush_batch(uint64_t batch)
 					{
-						for(d2d_context* c : t_drawing)
+						std::lock_guard<std::mutex> guard(t_drawing->lock);
+						for(d2d_context* c : t_drawing->list)
 						{
 							if(c->batch() == batch) return c->flush();
 						}
