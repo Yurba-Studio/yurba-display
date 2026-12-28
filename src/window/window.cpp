@@ -553,17 +553,14 @@ namespace yurba
 						return 1;
 
 					case WM_PAINT:
-						if(opt.background_color >= 0)
-						{
-							PAINTSTRUCT ps; // BeginPaint sends WM_ERASEBKGND where needed
-							BeginPaint(hwnd, &ps);
-							EndPaint(hwnd, &ps);
-						}
-						else
-						{
-							ValidateRect(hwnd, nullptr);
-						}
+					{
+						// Not ValidateRect: after PrintWindow on a hidden window it leaves WM_PAINT in the queue, and the message
+						// loop never ends. BeginPaint sends WM_ERASEBKGND where needed.
+						PAINTSTRUCT ps;
+						BeginPaint(hwnd, &ps);
+						EndPaint(hwnd, &ps);
 						return 0;
+					}
 
 					case WM_SETTINGCHANGE:
 						if(lp && !wcscmp((const wchar_t*) lp, L"ImmersiveColorSet")) apply_theme();
