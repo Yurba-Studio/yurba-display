@@ -11,7 +11,8 @@ namespace yurba
 		{
 			shared& shared::get()
 			{
-				static shared g;
+				// never freed: at exit the driver would wait for its threads while another one unloads a library, and neither ends
+				static shared& g = *new shared;
 				return g;
 			}
 

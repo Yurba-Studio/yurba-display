@@ -818,8 +818,17 @@ namespace yurba
 							uint64_t m_batch = 0;
 							std::shared_ptr<drawing_contexts> m_drawing_on; // between begin_draw() and end_draw()
 							std::shared_ptr<image_use> m_target;
+
 							// bounds of the clips and layers pushed, each within the one before, in the target's pixels
-							std::vector<rect> m_clips;
+							// A clip belongs to the target it was pushed on: a group's bitmap has other coordinates, and under
+							// the clip of the bitmap below it a shadow counted as out of sight.
+							struct target_clip
+							{
+									rect area;
+									const image_use* target;
+							};
+
+							std::vector<target_clip> m_clips;
 
 							// what is drawn from now on belongs to it
 							void next_batch()
@@ -831,9 +840,19 @@ namespace yurba
 
 							void add_clip(const rect& r)
 							{
-								rect now = m_clips.empty() ? rect::infinite() : m_clips.back();
+								rect now = current_clip();
 								if(r.left > rect::infinite().left) now = intersect(now, transform().bounds(r));
-								m_clips.push_back(now);
+								m_clips.push_back({now, m_target.get()});
+							}
+
+							rect current_clip() const
+							{
+								for(auto it = m_clips.rbegin(); it != m_clips.rend(); ++it)
+								{
+									if(it->target == m_target.get()) return it->area;
+								}
+
+								return rect::infinite();
 							}
 
 							void drop_clip()
@@ -844,7 +863,7 @@ namespace yurba
 							// the part of the target that shows; no larger than the clips when the target has no size (a recording)
 							rect visible_area() const
 							{
-								const rect clip = m_clips.empty() ? rect::infinite() : m_clips.back();
+								const rect clip = current_clip();
 
 								ComPtr<ID2D1Image> target;
 								ComPtr<ID2D1Bitmap> bitmap;
