@@ -266,8 +266,14 @@ namespace yurba
 
 					if(!opt.frame)
 					{
+						// buttons the program draws reach over the resize edges
+						const LRESULT inside = client_hit_test(sx, sy);
+						if(inside == HTMINBUTTON || inside == HTMAXBUTTON || inside == HTCLOSE) return inside;
+
 						if(can_resize)
 							if(LRESULT edge = frameless_edge(sx, sy); edge != HTCLIENT) return edge;
+
+						return inside;
 					}
 					else
 					{
