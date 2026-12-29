@@ -54,11 +54,13 @@ namespace yurba
 				int height = 600;
 				int min_width = 0;
 				int min_height = 0;
-				// Outer top-left in screen pixels. INT32_MIN centres the window on the monitor under the cursor.
+				// Outer top-left in screen pixels, without the resize edges around a frameless window. INT32_MIN centres the
+				// window on the monitor under the cursor.
 				int x = INT32_MIN;
 				int y = INT32_MIN;
 
-				// false: no title bar or borders at all; on_hit_test() says where the caption is.
+				// false: no title bar or borders to see; on_hit_test() says where the caption is. A resizable window has
+				// invisible resize edges outside its left, right and bottom sides, and one inside the top.
 				bool frame = true;
 				// false with a frame: only the title bar goes, the borders stay for resizing.
 				bool caption = true;

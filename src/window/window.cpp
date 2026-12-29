@@ -51,6 +51,22 @@ namespace yurba
 				return GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
 			}
 
+			// The resize edges of a frameless window: outside what is seen of it, as those of other windows. The top one is
+			// inside, since a non-client top would show a title bar.
+			RECT outside_edges(const window_options& o, UINT dpi)
+			{
+				if(o.frame || o.popup || o.parent || !o.resizable) return {};
+				return {frame_x(dpi), 0, frame_x(dpi), frame_y(dpi)};
+			}
+
+			void grow(RECT& r, const RECT& edges)
+			{
+				r.left -= edges.left;
+				r.top -= edges.top;
+				r.right += edges.right;
+				r.bottom += edges.bottom;
+			}
+
 			LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp);
 		} // namespace
 
@@ -164,14 +180,22 @@ namespace yurba
 					DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
 				}
 
+				// from the client area to the whole window
+				void add_frame(RECT& r, UINT dpi) const
+				{
+					const LONG top = r.top;
+
+					if(opt.frame) AdjustWindowRectExForDpi(&r, style(), FALSE, ex_style(), dpi);
+					if(caption_less()) r.top = top;
+					grow(r, outside_edges(opt, dpi));
+				}
+
 				// Outer size of a w x h DIP client area.
 				SIZE outer(int w, int h, UINT dpi) const
 				{
 					float s = dpi / 96.0f;
 					RECT r = {0, 0, (LONG) std::lround(w * s), (LONG) std::lround(h * s)};
-
-					if(opt.frame) AdjustWindowRectExForDpi(&r, style(), FALSE, ex_style(), dpi);
-					if(caption_less()) r.top = 0;
+					add_frame(r, dpi);
 
 					return {r.right - r.left, r.bottom - r.top};
 				}
@@ -180,8 +204,7 @@ namespace yurba
 				void keep_aspect(WPARAM edge, RECT* r)
 				{
 					RECT probe = {0, 0, 100, 100};
-					if(opt.frame) AdjustWindowRectExForDpi(&probe, style(), FALSE, ex_style(), GetDpiForWindow(hwnd));
-					if(caption_less()) probe.top = 0;
+					add_frame(probe, GetDpiForWindow(hwnd));
 
 					const int fw = probe.right - probe.left - 100;
 					const int fh = probe.bottom - probe.top - 100;
@@ -215,7 +238,8 @@ namespace yurba
 					return events->on_hit_test(*self, p.x, p.y);
 				}
 
-				// Invisible resize borders of a frameless window.
+				// Invisible resize borders of a frameless window: left, right and bottom are outside the client area. A
+				// corner reaches twice as far along its sides, else it would be a few pixels.
 				LRESULT frameless_edge(int sx, int sy)
 				{
 					RECT wr;
@@ -226,16 +250,20 @@ namespace yurba
 					const bool r = sx >= wr.right - b;
 					const bool t = sy < wr.top + b;
 					const bool btm = sy >= wr.bottom - b;
+					if(!l && !r && !t && !btm) return HTCLIENT;
 
-					if(t && l) return HTTOPLEFT;
-					if(t && r) return HTTOPRIGHT;
-					if(btm && l) return HTBOTTOMLEFT;
-					if(btm && r) return HTBOTTOMRIGHT;
+					const bool near_left = sx < wr.left + b * 2;
+					const bool near_right = sx >= wr.right - b * 2;
+					const bool near_top = sy < wr.top + b * 2;
+					const bool near_bottom = sy >= wr.bottom - b * 2;
+
+					if(near_top && near_left) return HTTOPLEFT;
+					if(near_top && near_right) return HTTOPRIGHT;
+					if(near_bottom && near_left) return HTBOTTOMLEFT;
+					if(near_bottom && near_right) return HTBOTTOMRIGHT;
 					if(t) return HTTOP;
 					if(btm) return HTBOTTOM;
-					if(l) return HTLEFT;
-					if(r) return HTRIGHT;
-					return HTCLIENT;
+					return l ? HTLEFT : HTRIGHT;
 				}
 
 				// Without a title bar the top border lies inside the client area: its first rows resize.
@@ -266,7 +294,7 @@ namespace yurba
 
 					if(!opt.frame)
 					{
-						// buttons the program draws reach over the resize edges
+						// buttons the program draws reach over the resize edge at the top
 						const LRESULT inside = client_hit_test(sx, sy);
 						if(inside == HTMINBUTTON || inside == HTMAXBUTTON || inside == HTCLOSE) return inside;
 
@@ -300,6 +328,13 @@ namespace yurba
 							p->rgrc[0].right -= frame_x(dpi);
 							p->rgrc[0].top += frame_y(dpi);
 							p->rgrc[0].bottom -= frame_y(dpi);
+						}
+						else if(!fullscreen)
+						{
+							const RECT edges = outside_edges(opt, GetDpiForWindow(hwnd));
+							p->rgrc[0].left += edges.left;
+							p->rgrc[0].right -= edges.right;
+							p->rgrc[0].bottom -= edges.bottom;
 						}
 
 						return 0;
@@ -460,6 +495,11 @@ namespace yurba
 
 					case WM_NCHITTEST:
 						return hit_test(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+
+					case WM_GETOBJECT:
+						// the resize edges make Windows tell screen readers of a title bar that isn't there
+						if(!opt.frame && (LONG) lp == OBJID_TITLEBAR) return (LRESULT) E_FAIL;
+						break;
 
 					case WM_MOUSEACTIVATE:
 						if(!opt.activate) return MA_NOACTIVATE;
@@ -705,14 +745,16 @@ namespace yurba
 
 				if(o.width == 0 && o.height == 0) return {CW_USEDEFAULT, 0, CW_USEDEFAULT, 0};
 
+				RECT placed = {o.x, o.y, o.x + w, o.y + h};
 				if(o.x == INT32_MIN || o.y == INT32_MIN)
 				{
 					const int x = work.left + (work.right - work.left - w) / 2;
 					const int y = work.top + (work.bottom - work.top - h) / 2;
-					return {x, y, x + w, y + h};
+					placed = {x, y, x + w, y + h};
 				}
 
-				return {o.x, o.y, o.x + w, o.y + h};
+				grow(placed, outside_edges(o, dx));
+				return placed;
 			}
 		} // namespace
 
@@ -929,7 +971,8 @@ namespace yurba
 
 			MONITORINFO mi{sizeof(mi)};
 			GetMonitorInfoW(MonitorFromWindow(m->hwnd, MONITOR_DEFAULTTONEAREST), &mi);
-			const RECT& work = mi.rcWork;
+			RECT work = mi.rcWork;
+			grow(work, outside_edges(m->opt, GetDpiForWindow(m->hwnd)));
 
 			const int x = work.left + (work.right - work.left - (wr.right - wr.left)) / 2;
 			const int y = work.top + (work.bottom - work.top - (wr.bottom - wr.top)) / 2;

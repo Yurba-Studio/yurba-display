@@ -90,7 +90,15 @@ A frameless window keeps [`WS_THICKFRAME`](https://learn.microsoft.com/en-us/win
 animations still work, and removes the frame in [`WM_NCCALCSIZE`](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-nccalcsize). A maximized window's frame would hang off the
 monitor, so its client area is inset by the frame's width. [`WS_SYSMENU`](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-styles) is left out, or DWM draws ghost caption
 buttons through a transparent or Mica title bar. A one-pixel frame extended into the client area keeps the window's
-shadow. The resize edges are answered by the library; the caption is the program's (`on_hit_test`).
+shadow. The caption is the program's (`on_hit_test`).
+
+The library answers the resize edges. On the left, the right and the bottom they are a transparent strip outside the
+client area, as wide as the frame of other Windows windows, so a scroll bar at the window's edge gets the mouse up to
+its last pixel. The window rectangle is larger than what is seen by these strips. The top edge is inside the client
+area. Maximized, full-screen and `resizable = false` windows have no edges. With such edges Windows adds a title bar
+to what screen readers see, so the window answers
+[`WM_GETOBJECT`](https://learn.microsoft.com/en-us/windows/win32/winauto/wm-getobject) for `OBJID_TITLEBAR` with an
+error.
 
 ## Child windows
 

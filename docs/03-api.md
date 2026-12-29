@@ -165,8 +165,8 @@ Raw mouse input is registered for the process, so one window at a time can be `l
 | `title` | empty | The title (taskbar, Alt+Tab, the title bar of a framed window). |
 | `width`, `height` | 800, 600 | The client area, in DIPs. Limited to the monitor's work area. Both 0: Windows picks the size and the place ([`CW_USEDEFAULT`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createwindowexw)). |
 | `min_width`, `min_height` | 0 | The smallest client area, in DIPs. |
-| `x`, `y` | `INT32_MIN` | The outer top-left in screen pixels; `INT32_MIN`: centred on the monitor under the cursor. |
-| `frame` | `true` | `false`: no title bar or borders. The edges still resize, and `on_hit_test` says where the caption is. |
+| `x`, `y` | `INT32_MIN` | The outer top-left in screen pixels, for `frame = false` the client area's; `INT32_MIN`: centred on the monitor under the cursor. |
+| `frame` | `true` | `false`: no title bar or borders. [Invisible edges](04-architecture.md#frameless-windows) still resize, and `on_hit_test` says where the caption is. |
 | `caption` | `true` | With a frame, `false` takes off only the title bar: the sides and the bottom keep the frame (resizing, DWM's shadow), the client area's top rows resize from the top edge, and the rest goes to `on_hit_test` (the program draws its own title bar). A maximized window's client area stays on the monitor. |
 | `resizable` | `true` | |
 | `taskbar` | `true` | `false`: a tool window, not on the taskbar. |

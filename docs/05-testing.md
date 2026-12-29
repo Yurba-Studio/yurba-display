@@ -16,8 +16,9 @@ It checks:
   the back buffer and reading the pixel back, `present`, `present_copy`, resizing through the window (`on_resize`)
   and then the surface, the minimum size, full screen over the whole monitor and back, the program's hit test for
   the caption, messages passed to `on_message`, minimizing, and `on_destroy` and `WM_NCDESTROY` on destroy;
-- a frameless transparent window: client area = window, the resize corner, premultiplied alpha kept in the back
-  buffer; a framed window asking for a transparent backdrop gets none;
+- a frameless transparent window: the resize edges and corners outside the client area, the client area up to its last
+  pixel, full screen, the minimum size, the place, none of them with `resizable = false`, premultiplied alpha kept in
+  the back buffer; a framed window asking for a transparent backdrop gets none;
 - a window without a title bar (`caption = false`): no title bar, the side frame kept, the client size, the top edge and
   its corners resizing, the program's caption, the bottom frame; `background_color` and `set_background_color`
   painting `WM_ERASEBKGND`; full screen and back to the same rectangle; `release` (the HWND stays, gets the default

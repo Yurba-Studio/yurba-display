@@ -319,11 +319,87 @@ namespace
 		GetWindowRect(w->hwnd(), &wr);
 		GetClientRect(w->hwnd(), &cr);
 
-		check(wr.right - wr.left == cr.right, "frameless: client = window");
+		POINT client = {0, 0};
+		ClientToScreen(w->hwnd(), &client);
 
-		// the resize border is the window's, inside the client area
-		POINT p = {wr.right - 1, wr.bottom - 1};
-		check(SendMessageW(w->hwnd(), WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)) == HTBOTTOMRIGHT, "frameless: resize corner");
+		const float s96 = w->scale();
+		const int right = client.x + cr.right;
+		const int bottom = client.y + cr.bottom;
+		const int middle_x = client.x + cr.right / 2;
+		const int middle_y = client.y + cr.bottom / 2;
+
+		check(cr.right == std::lround(300 * s96) && cr.bottom == std::lround(200 * s96), "frameless: client size");
+		check(client.y == wr.top && client.x > wr.left && right < wr.right && bottom < wr.bottom,
+		      "frameless: resize edges outside the client area, the top one inside");
+
+		const auto hit = [&](int x, int y)
+		{
+			return SendMessageW(w->hwnd(), WM_NCHITTEST, 0, MAKELPARAM(x, y));
+		};
+		check(hit(client.x, middle_y) == HTCLIENT && hit(right - 1, middle_y) == HTCLIENT && hit(middle_x, bottom - 1) == HTCLIENT,
+		      "frameless: the client area up to its edges");
+		check(hit(client.x - 1, middle_y) == HTLEFT && hit(right, middle_y) == HTRIGHT && hit(middle_x, bottom) == HTBOTTOM &&
+		          hit(middle_x, client.y) == HTTOP,
+		      "frameless: resize edges");
+		check(hit(client.x - 1, client.y) == HTTOPLEFT && hit(right, client.y) == HTTOPRIGHT && hit(client.x, bottom) == HTBOTTOMLEFT &&
+		          hit(right - 1, bottom) == HTBOTTOMRIGHT && hit(right, bottom - 1) == HTBOTTOMRIGHT,
+		      "frameless: resize corners");
+
+		check(SendMessageW(w->hwnd(), WM_GETOBJECT, 0, OBJID_TITLEBAR) < 0, "frameless: no title bar for screen readers");
+
+		const auto client_size = [](window& of)
+		{
+			RECT r;
+			GetClientRect(of.hwnd(), &r);
+			return SIZE{r.right, r.bottom};
+		};
+
+		w->set_fullscreen(true);
+		RECT full;
+		GetWindowRect(w->hwnd(), &full);
+		SIZE size = client_size(*w);
+		check(size.cx == full.right - full.left && size.cy == full.bottom - full.top, "frameless: full screen is all client area");
+		w->set_fullscreen(false);
+		size = client_size(*w);
+		check(size.cx == cr.right && size.cy == cr.bottom, "frameless: back from full screen");
+
+		// maximized by its style only, which shows nothing
+		const LONG style = GetWindowLongW(w->hwnd(), GWL_STYLE);
+		SetWindowLongW(w->hwnd(), GWL_STYLE, style | WS_MAXIMIZE);
+		NCCALCSIZE_PARAMS calc{};
+		calc.rgrc[0] = {-8, -8, 808, 608};
+		SendMessageW(w->hwnd(), WM_NCCALCSIZE, TRUE, (LPARAM) &calc);
+		const RECT& inset = calc.rgrc[0];
+		const int edge = client.x - wr.left;
+		check(inset.left == -8 + edge && inset.right == 808 - edge && inset.top == -8 + edge && inset.bottom == 608 - edge &&
+		          hit(right - 1, middle_y) == HTCLIENT && hit(middle_x, client.y) == HTCLIENT,
+		      "frameless: a maximized window stays on the monitor and has no edges");
+		SetWindowLongW(w->hwnd(), GWL_STYLE, style);
+
+		MINMAXINFO limits{};
+		w->set_min_size(100, 50);
+		SendMessageW(w->hwnd(), WM_GETMINMAXINFO, 0, (LPARAM) &limits);
+		check(limits.ptMinTrackSize.x == std::lround(100 * s96) + (wr.right - wr.left - cr.right) &&
+		          limits.ptMinTrackSize.y == std::lround(50 * s96) + (wr.bottom - wr.top - cr.bottom),
+		      "frameless: the smallest client area");
+
+		window_options fixed = o;
+		fixed.resizable = false;
+		fixed.x = 40;
+		fixed.y = 30;
+		auto still = window::create(fixed, &rec);
+		fixed.resizable = true;
+		auto placed = window::create(fixed, &rec);
+		if(still && placed)
+		{
+			RECT r;
+			GetWindowRect(still->hwnd(), &r);
+			check(client_size(*still).cx == r.right - r.left && r.left == 40, "frameless, not resizable: no edges");
+
+			POINT at = {0, 0};
+			ClientToScreen(placed->hwnd(), &at);
+			check(at.x == 40 && at.y == 30, "frameless: placed by its visible corner");
+		}
 
 		auto dev = device::create();
 
@@ -455,17 +531,24 @@ namespace
 		{
 			check(!(GetWindowLongW(aw->hwnd(), GWL_STYLE) & WS_MAXIMIZEBOX), "maximizable false: no maximize box");
 
-			RECT r = {0, 0, 400, 100};
+			RECT outer;
+			RECT inner;
+			GetWindowRect(aw->hwnd(), &outer);
+			GetClientRect(aw->hwnd(), &inner);
+			const int ax = outer.right - outer.left - inner.right;
+			const int ay = outer.bottom - outer.top - inner.bottom;
+
+			RECT r = {0, 0, 400 + ax, 100};
 			SendMessageW(aw->hwnd(), WM_SIZING, WMSZ_RIGHT, (LPARAM) &r);
-			check(r.right == 400 && r.bottom == 225, "aspect: width drives height");
+			check(r.right == 400 + ax && r.bottom == 225 + ay, "aspect: width drives height");
 
-			r = {0, 0, 100, 90};
+			r = {0, 0, 100 + ax, 90 + ay};
 			SendMessageW(aw->hwnd(), WM_SIZING, WMSZ_TOPLEFT, (LPARAM) &r);
-			check(r.right == 100 && r.bottom == 90 && r.left == 100 - 100 && r.top == 90 - 56, "aspect: the corner keeps the far edges");
+			check(r.right == 100 + ax && r.bottom == 90 + ay && r.left == 0 && r.top == 90 - 56, "aspect: the corner keeps the far edges");
 
-			r = {0, 0, 100, 90};
+			r = {0, 0, 100 + ax, 90 + ay};
 			SendMessageW(aw->hwnd(), WM_SIZING, WMSZ_BOTTOM, (LPARAM) &r);
-			check(r.right == 160 && r.bottom == 90, "aspect: height drives width");
+			check(r.right == 160 + ax && r.bottom == 90 + ay, "aspect: height drives width");
 
 			aw->set_aspect_ratio(0);
 			r = {0, 0, 100, 90};
